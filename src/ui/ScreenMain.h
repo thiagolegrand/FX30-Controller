@@ -1,0 +1,26 @@
+// =============================================================================
+//  ScreenMain.h — tela principal (layout do relatório §7).
+//  Renderiza um core::CameraSnapshot. Campos "--" = ainda não confirmados na
+//  FX30 (política: não inventar). Puro desenho; sem falar com a câmera.
+// =============================================================================
+#pragma once
+#include "hal/Display.h"
+#include "core/AppState.h"
+
+namespace ui {
+
+class ScreenMain {
+public:
+  explicit ScreenMain(hal::Display& disp) : _d(disp) {}
+
+  void drawConnecting(const char* msg);
+  void drawError(const String& msg);
+  void drawMain(const core::CameraSnapshot& s);
+  void toast(const char* msg);
+
+private:
+  void header(const char* right, uint16_t rightCol);
+  hal::Display& _d;
+};
+
+} // namespace ui

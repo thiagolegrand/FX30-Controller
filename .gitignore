@@ -1,0 +1,20 @@
+# Build artefatos
+.build/
+.pio/
+*.o
+*.obj
+*.elf
+*.bin.bak
+
+# PlatformIO
+.pioenvs/
+.piolibdeps/
+
+# macOS
+.DS_Store
+
+# Material bruto de entrada (zip original do esqueleto)
+_incoming/
+
+# Capturas grandes (mantenha só amostras pequenas em test_pcaps/)
+*.pcapng

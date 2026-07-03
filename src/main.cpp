@@ -1,0 +1,137 @@
+// =============================================================================
+//  main.cpp — FX30 Controller (Cardputer ADV) — bootstrap + tasks.
+//
+//  Arquitetura (§5/§7 do relatório):
+//    - TASK DE REDE (core 0): CameraController fala PTP-IP com a câmera.
+//    - LOOP DE UI (core 1):    lê teclado, enfileira comandos, renderiza estado.
+//  A UI nunca bloqueia esperando a câmera; comunicação via CommandQueue+AppState.
+//
+//  Estado: M0/M1 sobre o mock verdes (env native). No hardware, REC/ISO/WB/etc.
+//  dependem dos control/property codes TODO(FX30) (M2, ver SonyCamera.*).
+// =============================================================================
+#include <M5Cardputer.h>
+#include <esp_mac.h>
+
+#include "core/AppState.h"
+#include "core/Events.h"
+#include "hal/Display.h"
+#include "hal/Keyboard.h"
+#include "hal/Power.h"
+#include "ui/ScreenMain.h"
+#include "ui/Menus.h"
+#include "storage/Store.h"
+#include "controller/CameraController.h"
+
+// ---- CONFIG (fallback; substituído pelas creds salvas em NVS, se houver) ----
+// Preencha com a "Wi-Fi Direct Info." da câmera. Câmera em:
+//   Rede -> PC Remote -> Wi-Fi Direct  e  Autent. Acesso = OFF.
+static const char* CAM_SSID = "DIRECT-xxFX30";
+static const char* CAM_PASS = "xxxxxxxx";
+
+// ---- Objetos globais --------------------------------------------------------
+core::AppState        g_state;
+core::CommandQueue    g_queue;
+storage::Store        g_store;
+controller::CameraController g_ctrl(g_state, g_queue, g_store);
+
+hal::Display  g_disp;
+hal::Keyboard g_kb;
+hal::Power    g_power;
+ui::ScreenMain g_screen(g_disp);
+ui::Menus      g_menus(g_disp);
+
+static uint8_t g_guid[16] = {0};
+static core::Phase g_lastPhase = core::Phase::BOOT;
+static uint32_t g_lastDraw = 0;
+
+// GUID do host derivado do MAC (estável entre reboots).
+static void makeGuid() {
+  uint8_t mac[6];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  memcpy(g_guid, "FX30CARDPUTER-", 14);
+  g_guid[14] = mac[4];
+  g_guid[15] = mac[5];
+}
+
+// Traduz uma tecla em comando/ação de UI.
+static void onKey(char c) {
+  switch (c) {
+    case 'a': g_queue.post(core::Command::REC_TOGGLE); break;
+    case 'b': g_screen.toast("ISO menu (M5)");   break;
+    case 'c': g_screen.toast("WB menu (M5)");    break;
+    case 'd': g_screen.toast("FPS menu (M5)");   break;
+    case 'e': g_screen.toast("MENU (M5)");       break;
+    case 'f': g_screen.toast("MEDIA/STATUS");    break;
+    case 'g': g_screen.toast("Live View (M6)");  break;
+    case 'h': g_queue.post(core::Command::DUMP_PROPS);
+              g_screen.toast("dump props -> SD"); break;
+    case '`': g_queue.post(core::Command::CONNECT);
+              g_screen.toast("reconectando...");  break;
+    default: break;
+  }
+}
+
+// Renderiza conforme a fase atual (chamado pelo loop de UI).
+static void render(const core::CameraSnapshot& s) {
+  switch (s.phase) {
+    case core::Phase::BOOT:
+    case core::Phase::WIFI:
+    case core::Phase::CONNECT:
+      g_screen.drawConnecting(s.status.length() ? s.status.c_str()
+                                                : "Conectando...");
+      break;
+    case core::Phase::READY:
+      g_screen.drawMain(s);
+      break;
+    case core::Phase::ERROR:
+      g_screen.drawError(s.status);
+      break;
+  }
+}
+
+// ---- Arduino ----------------------------------------------------------------
+void setup() {
+  auto cfg = M5.config();
+  M5Cardputer.begin(cfg, true);
+  g_disp.begin();
+  makeGuid();
+
+  g_state.begin();
+  g_queue.begin();
+  g_store.begin();
+
+  // Credenciais: NVS tem prioridade; senão usa o fallback compilado.
+  String ssid, pass;
+  if (!g_store.loadWifi(ssid, pass)) { ssid = CAM_SSID; pass = CAM_PASS; }
+  g_ctrl.configure(ssid, pass, g_guid, "Cardputer-FX30");
+
+  // Task de rede fixada no core 0 (a UI/loop roda no core 1).
+  xTaskCreatePinnedToCore(controller::CameraController::taskEntry, "net",
+                          8192, &g_ctrl, 5, nullptr, 0);
+
+  // Pede a conexão inicial.
+  g_queue.post(core::Command::CONNECT);
+}
+
+void loop() {
+  M5Cardputer.update();
+
+  // Teclado -> comandos/ações.
+  char c;
+  if (g_kb.poll(c)) onKey(c);
+
+  // Snapshot de estado + atualização do nível de bateria local.
+  int bat = g_power.batteryPercent();
+  g_state.update([&](core::CameraSnapshot& s){ s.battery = bat; });
+  core::CameraSnapshot s = g_state.snapshot();
+
+  // Redesenha em troca de fase ou a cada 500 ms (evita flicker/CPU à toa).
+  uint32_t now = millis();
+  if (s.phase != g_lastPhase || now - g_lastDraw > 500) {
+    render(s);
+    g_lastPhase = s.phase;
+    g_lastDraw = now;
+  }
+
+  delay(20);  // a UI cede CPU; a task de rede trabalha em paralelo.
+}

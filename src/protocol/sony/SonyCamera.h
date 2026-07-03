@@ -1,0 +1,91 @@
+// =============================================================================
+//  SonyCamera.h — camada de comandos Sony sobre PTP-IP.
+//
+//  ESTA É A CAMADA QUE PRECISA DE VALIDAÇÃO NA FX30 (Milestone M2).
+//  O transporte (protocol/ptpip) é padrão e estável. Aqui vivem:
+//    (1) o 2º handshake proprietário Sony (pós-init PTP-IP), e
+//    (2) os opcodes/property-codes/control-codes específicos.
+//
+//  DISCIPLINA DE EVIDÊNCIA (regra do projeto):
+//    - Cada opcode/prop/control ou tem FONTE citada, ou é TODO(FX30).
+//    - NADA fabricado é apresentado como real. Control codes = 0xFFFF até
+//      captura Wireshark contra o app oficial (ver docs/RE_FX30.md).
+//
+//  FONTES para portar/validar (open-source):
+//    - Alpha-Fairy (frank26080115): classe PTP/Sony + doc de RE (handshake
+//      ORIENTADO A TABELA — porte o modelo mais próximo e ajuste com captura).
+//    - libgphoto2 camlibs/ptp2 (Sony); sequoia-ptpy sony.py.
+//
+//  Framework-agnóstico (STL puro): compila e é testado no PC contra o mock.
+// =============================================================================
+#pragma once
+#include <cstdint>
+#include <vector>
+#include "protocol/ptpip/PtpIp.h"
+#include "protocol/ptp/Ptp.h"
+
+namespace sony {
+
+// ---- Opcodes PTP padrão usados (fonte: ISO 15740) --------------------------
+enum StdOp : uint16_t {
+  OP_GET_DEVICE_INFO      = 0x1001,
+  OP_OPEN_SESSION         = 0x1002,
+  OP_CLOSE_SESSION        = 0x1003,
+  OP_GET_DEVICE_PROP_DESC = 0x1014,
+  OP_GET_DEVICE_PROP_VAL  = 0x1015,
+  OP_SET_DEVICE_PROP_VAL  = 0x1016,
+};
+
+// ---- Opcodes Sony (SDIO) ----------------------------------------------------
+// fonte: FX30_Cardputer_Relatorio Apêndice A, atribuído a sequoia-ptpy sony.py
+// e libgphoto2 camlibs/ptp2 (Sony). Valores variam por modelo → CONFIRMAR NA
+// FX30 via captura (M2). Tratar como ponto de partida, não verdade final.
+enum SonyOp : uint16_t {
+  SDIO_CONNECT              = 0x9201, // handshake/auth de sessão SDIO
+  SDIO_GET_EXT_DEVICE_INFO  = 0x9202, // info estendida (props/controls suportados)
+  SDIO_SET_EXT_DEVICE_PROP  = 0x9205, // setar propriedade estendida
+  SDIO_CONTROL_DEVICE       = 0x9207, // "apertar botões" (REC, shutter, AF...)
+  SDIO_GET_ALL_EXT_DEV_PROP = 0x9209, // dump de todas as props estendidas
+  SDIO_GET_EXT_LENS_INFO    = 0x920A, // info de lente (foco/zoom)
+};
+
+// ---- Control codes p/ SDIO_CONTROL_DEVICE ----------------------------------
+// NÃO padronizados: descobrir por captura. Placeholders óbvios (0xFFFF).
+enum SonyControlCode : uint16_t {
+  CTRL_MOVIE_REC    = 0xFFFF, // TODO(FX30): código real de REC start/stop
+  CTRL_SHUTTER_HALF = 0xFFFF, // TODO(FX30): AF (meio-clique)
+  CTRL_SHUTTER_FULL = 0xFFFF, // TODO(FX30): disparo (still)
+  CTRL_AF_TOGGLE    = 0xFFFF, // TODO(FX30): AF on/off
+};
+
+class SonyCamera {
+public:
+  explicit SonyCamera(ptpip::PtpIp& link) : _link(link) {}
+
+  // Sequência mínima de "ficar pronto".
+  bool begin();                 // OpenSession + (tentativa de) 2º handshake
+  bool openSession(uint32_t sessionId = 1);
+  bool sonyConnectHandshake();  // TODO(FX30): 2º handshake (ver .cpp)
+
+  // GetDeviceInfo padrão (funciona mesmo sem o 2º handshake) — smoke test.
+  ptp::DeviceInfo getDeviceInfo();
+
+  // Ações de alto nível (dependem dos control codes acima → TODO(FX30)).
+  bool recStart();
+  bool recStop();
+  bool triggerShutter();
+  bool autofocus(bool on);
+
+  // Dump bruto de propriedades (M2): salvar no SD e decifrar offline.
+  ptpip::OpResult dumpAllProps();  // SDIO_GET_ALL_EXT_DEV_PROP
+
+  bool recording() const { return _recording; }
+
+private:
+  bool controlDevice(uint16_t controlCode, const std::vector<uint8_t>& value);
+
+  ptpip::PtpIp& _link;
+  bool _recording = false;
+};
+
+} // namespace sony

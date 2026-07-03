@@ -1,0 +1,201 @@
+// =============================================================================
+//  MockCamera.cpp — implementação do servidor PTP-IP mock (env `native`).
+// =============================================================================
+#include "test/native/mock/MockCamera.h"
+#include "test/native/mock/Fixtures.h"
+#include "protocol/ptpip/Framing.h"
+#include "protocol/sony/SonyCamera.h"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <cstring>
+#include <mutex>
+
+namespace nativetest {
+
+using namespace ptpip;
+
+// ---- Registro de fds ativos (para desligar no stop) -------------------------
+static std::mutex g_fdMutex;
+
+// ---- Helpers de socket (bloqueantes, lado do mock) --------------------------
+static bool readExact(int fd, uint8_t* dst, size_t n) {
+  size_t got = 0;
+  while (got < n) {
+    ssize_t r = ::recv(fd, dst + got, n - got, 0);
+    if (r <= 0) return false;   // 0 = peer fechou; <0 = erro
+    got += size_t(r);
+  }
+  return true;
+}
+
+static bool readPacket(int fd, uint32_t& type, std::vector<uint8_t>& body) {
+  uint8_t hdr[8];
+  if (!readExact(fd, hdr, 8)) return false;
+  uint32_t len = 0;
+  if (!decodeHeader(hdr, 8, type, len)) return false;
+  body.resize(len);
+  if (len && !readExact(fd, body.data(), len)) return false;
+  return true;
+}
+
+static bool writePacket(int fd, uint32_t type, const std::vector<uint8_t>& payload) {
+  std::vector<uint8_t> pkt = encodePacket(type, payload);
+  size_t sent = 0;
+  while (sent < pkt.size()) {
+    ssize_t w = ::send(fd, pkt.data() + sent, pkt.size() - sent, 0);
+    if (w <= 0) return false;
+    sent += size_t(w);
+  }
+  return true;
+}
+
+// Envia uma data phase device->host: START_DATA + END_DATA (com prefixo tid).
+static bool sendDataPhase(int fd, uint32_t tid, const std::vector<uint8_t>& data) {
+  std::vector<uint8_t> start;
+  putU32(start, tid);
+  putU64(start, uint64_t(data.size()));
+  if (!writePacket(fd, START_DATA_PACKET, start)) return false;
+
+  std::vector<uint8_t> end;
+  putU32(end, tid);
+  end.insert(end.end(), data.begin(), data.end());
+  return writePacket(fd, END_DATA_PACKET, end);
+}
+
+static bool sendResponse(int fd, uint16_t code, uint32_t tid) {
+  std::vector<uint8_t> p;
+  putU16(p, code);
+  putU32(p, tid);
+  return writePacket(fd, OPERATION_RESPONSE, p);
+}
+
+// ---- MockCamera -------------------------------------------------------------
+MockCamera::~MockCamera() { stop(); }
+
+bool MockCamera::start() {
+  _listenFd = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (_listenFd < 0) return false;
+  int yes = 1;
+  ::setsockopt(_listenFd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = 0;  // porta atribuída pelo SO
+  if (::bind(_listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    ::close(_listenFd); _listenFd = -1; return false;
+  }
+  socklen_t alen = sizeof(addr);
+  if (::getsockname(_listenFd, reinterpret_cast<sockaddr*>(&addr), &alen) != 0) {
+    ::close(_listenFd); _listenFd = -1; return false;
+  }
+  _port = ntohs(addr.sin_port);
+
+  if (::listen(_listenFd, 4) != 0) { ::close(_listenFd); _listenFd = -1; return false; }
+
+  _running = true;
+  _acceptThread = std::thread(&MockCamera::acceptLoop, this);
+  return true;
+}
+
+void MockCamera::stop() {
+  if (!_running.exchange(false)) {
+    // já parado; ainda assim garanta o join do accept thread se existir
+  }
+  if (_listenFd >= 0) { ::shutdown(_listenFd, SHUT_RDWR); ::close(_listenFd); _listenFd = -1; }
+  if (_acceptThread.joinable()) _acceptThread.join();
+  {
+    std::lock_guard<std::mutex> lk(g_fdMutex);
+    for (auto& w : _workers) if (w.joinable()) w.join();
+    _workers.clear();
+  }
+}
+
+void MockCamera::acceptLoop() {
+  while (_running) {
+    sockaddr_in cli{};
+    socklen_t clen = sizeof(cli);
+    int fd = ::accept(_listenFd, reinterpret_cast<sockaddr*>(&cli), &clen);
+    if (fd < 0) break;  // listener fechado (stop) ou erro
+    std::lock_guard<std::mutex> lk(g_fdMutex);
+    _workers.emplace_back(&MockCamera::handleConnection, this, fd);
+  }
+}
+
+void MockCamera::handleConnection(int fd) {
+  uint32_t type; std::vector<uint8_t> body;
+  if (!readPacket(fd, type, body)) { ::close(fd); return; }
+
+  if (type == INIT_COMMAND_REQUEST) {
+    serveCommandChannel(fd);
+  } else if (type == INIT_EVENT_REQUEST) {
+    serveEventChannel(fd);
+  }
+  ::close(fd);
+}
+
+void MockCamera::serveCommandChannel(int fd) {
+  // InitCommandAck: connectionNumber(4) + cameraGUID(16) + name(UTF-16) + ver(4)
+  std::vector<uint8_t> ack;
+  putU32(ack, 1);                                   // connectionNumber sintético
+  for (int i = 0; i < 16; ++i) ack.push_back(uint8_t(0xA0 + i)); // GUID sintético
+  putPtpString(ack, "MockFX30");                    // cameraName
+  putU32(ack, 0x00010000);                          // protocol version
+  if (!writePacket(fd, INIT_COMMAND_ACK, ack)) return;
+
+  // Loop de operações no canal de comando.
+  for (;;) {
+    uint32_t type; std::vector<uint8_t> body;
+    if (!readPacket(fd, type, body)) return;        // cliente fechou
+
+    if (type != OPERATION_REQUEST) continue;        // ignore ruído
+    if (body.size() < 10) continue;
+
+    uint16_t opcode = getU16(body.data() + 4);
+    uint32_t tid    = getU32(body.data() + 6);
+    uint32_t dpi    = getU32(body.data());
+
+    // Data phase host->device (se anunciada): consome START + END.
+    if (dpi == DPI_DATA_OUT) {
+      uint32_t t2; std::vector<uint8_t> b2;
+      if (!readPacket(fd, t2, b2)) return;          // START_DATA_PACKET
+      if (t2 == START_DATA_PACKET) {
+        // lê pacotes até o END_DATA_PACKET
+        for (;;) {
+          if (!readPacket(fd, t2, b2)) return;
+          if (t2 == END_DATA_PACKET) break;
+        }
+      }
+    }
+
+    switch (opcode) {
+      case sony::OP_GET_DEVICE_INFO:
+        if (!sendDataPhase(fd, tid, deviceInfoFixture())) return;
+        sendResponse(fd, RSP_OK, tid);
+        break;
+      case sony::SDIO_GET_ALL_EXT_DEV_PROP:
+        if (!sendDataPhase(fd, tid, allExtPropsFixture())) return;
+        sendResponse(fd, RSP_OK, tid);
+        break;
+      case sony::OP_OPEN_SESSION:
+      case sony::OP_CLOSE_SESSION:
+      default:
+        // Resposta OK genérica (sintética) para o restante.
+        sendResponse(fd, RSP_OK, tid);
+        break;
+    }
+  }
+}
+
+void MockCamera::serveEventChannel(int fd) {
+  // InitEventAck (payload vazio basta ao cliente).
+  writePacket(fd, INIT_EVENT_ACK, {});
+  // Mantém o canal aberto; drena até o cliente fechar.
+  uint32_t type; std::vector<uint8_t> body;
+  while (readPacket(fd, type, body)) { /* nenhum evento assíncrono no mock */ }
+}
+
+} // namespace nativetest

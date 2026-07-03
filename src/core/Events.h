@@ -1,0 +1,47 @@
+// =============================================================================
+//  Events.h — fila de comandos UI -> rede (§5: UI e rede em tasks separadas).
+//
+//  A task de UI apenas ENFILEIRA comandos; a task de rede os consome e fala
+//  com a câmera. Assim a UI nunca bloqueia esperando a câmera.
+// =============================================================================
+#pragma once
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+
+namespace core {
+
+// Comandos que a UI pode pedir à task de rede.
+enum class Command : uint8_t {
+  NONE = 0,
+  CONNECT,        // (re)conectar à câmera
+  REC_TOGGLE,     // REC start/stop
+  SHUTTER,        // disparo (still)
+  AUTOFOCUS,      // AF meio-clique
+  DUMP_PROPS,     // M2: SDIO_GET_ALL_EXT_DEV_PROP -> SD
+  REFRESH_STATUS, // M4: poll de status
+};
+
+class CommandQueue {
+public:
+  void begin(size_t depth = 8) {
+    if (!_q) _q = xQueueCreate(depth, sizeof(Command));
+  }
+
+  // Chamado pela UI (não bloqueia).
+  bool post(Command c) {
+    if (!_q) return false;
+    return xQueueSend(_q, &c, 0) == pdTRUE;
+  }
+
+  // Chamado pela task de rede; espera até `waitMs` por um comando.
+  bool receive(Command& out, uint32_t waitMs) {
+    if (!_q) return false;
+    return xQueueReceive(_q, &out, pdMS_TO_TICKS(waitMs)) == pdTRUE;
+  }
+
+private:
+  QueueHandle_t _q = nullptr;
+};
+
+} // namespace core

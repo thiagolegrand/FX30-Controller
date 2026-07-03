@@ -1,0 +1,61 @@
+// =============================================================================
+//  CameraController.h — cola UI <-> protocolo (roda na TASK DE REDE).
+//
+//  Responsabilidades:
+//    - manter a máquina de estados de conexão (Wi-Fi -> PTP-IP -> sessão),
+//    - consumir core::Command da fila e chamar SonyCamera,
+//    - publicar o resultado em core::AppState (lido pela UI).
+//  A UI NUNCA chama a câmera diretamente — só enfileira comandos (§5).
+// =============================================================================
+#pragma once
+#include <Arduino.h>
+#include "core/AppState.h"
+#include "core/Events.h"
+#include "net/WiFiManager.h"
+#include "net/WiFiTransport.h"
+#include "protocol/ptpip/PtpIp.h"
+#include "protocol/sony/SonyCamera.h"
+#include "storage/Store.h"
+
+namespace controller {
+
+class CameraController {
+public:
+  CameraController(core::AppState& state, core::CommandQueue& queue,
+                   storage::Store& store)
+      : _state(state), _queue(queue), _store(store),
+        _link(_factory), _cam(_link) {}
+
+  // Credenciais + identidade do host (GUID estável via MAC recomendado).
+  void configure(const String& ssid, const String& pass,
+                 const uint8_t guid[16], const char* hostName) {
+    _ssid = ssid; _pass = pass;
+    memcpy(_guid, guid, 16);
+    _hostName = hostName;
+  }
+
+  // Ponto de entrada da task de rede (loop infinito). Cria com xTaskCreate.
+  static void taskEntry(void* self) {
+    static_cast<CameraController*>(self)->runLoop();
+  }
+
+private:
+  void runLoop();
+  bool connectFlow();
+  void handle(core::Command cmd);
+
+  core::AppState&       _state;
+  core::CommandQueue&   _queue;
+  storage::Store&       _store;
+
+  net::WiFiManager           _wifi;
+  net::WiFiTransportFactory  _factory;
+  ptpip::PtpIp               _link;
+  sony::SonyCamera           _cam;
+
+  String   _ssid, _pass;
+  String   _hostName = "Cardputer-FX30";
+  uint8_t  _guid[16] = {0};
+};
+
+} // namespace controller
