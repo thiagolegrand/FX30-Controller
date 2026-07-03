@@ -13,10 +13,10 @@ _Última atualização: 2026-07-03._
 |---|-----------|--------|-------------|
 | **M0** | HAL + esqueleto na árvore modular | 🟡 escrito, **não compilado** aqui | Falta `pio run -e cardputer-adv` (sem toolchain ESP neste ambiente) |
 | **M1** | Conexão PTP-IP (handshake, session, DeviceInfo) | 🟢 **verde contra o mock** | `make test` / `pio test -e native` |
-| **M2** | Handshake Sony + dumper SD + `pcap_ptp_decode.py` | 🟡 ferramentas prontas; **valores = TODO(FX30)** | decoder verde; handshake real aguarda captura |
+| **M2** | Handshake Sony + dumper SD + `pcap_ptp_decode.py` + parser offline | 🟡 ferramentas prontas; **valores = TODO(FX30)** | decoders verdes; handshake real aguarda captura |
 | M3 | REC/Shutter/AF | ⬜ control codes `TODO(FX30)` | — |
-| M4 | Leitura de status | ⬜ parser pronto; falta mapear props FX30 | — |
-| M5 | Set de parâmetros | ⬜ menus stub | — |
+| M4 | Leitura de status | 🟡 **mecanismo verde** (get desc/value); falta mapear property codes FX30 | `make test` (contra mock) |
+| M5 | Set de parâmetros | 🟡 **mecanismo verde** (set + reflexão); menus ainda stub | `make test` (contra mock) |
 | M6 | Live View | ⬜ | — |
 | M7 | OTA + energia | ⬜ | — |
 
@@ -29,21 +29,23 @@ Legenda: 🟢 pronto/verde · 🟡 parcial · ⬜ não iniciado.
 Rodado com `make test` (clang++ 17, sem PlatformIO):
 
 ```
-[ PASS ]  63 checks, 0 failures
+[ PASS ]  86 checks, 0 failures
 ```
 
 Cobre:
 - **Framing PTP-IP** — round-trip `encode/decode`, helpers LE (16/32/64), guardas de cabeçalho.
 - **Parser `DeviceInfo`** (ISO 15740) — strings + arrays + `supportsOperation/Property`.
 - **Parser `DevicePropDesc`** — formas ENUM e RANGE, inteiros **com sinal** (INT16 negativo), robustez a dataset truncado (sem estouro de limites).
+- **DevicePropValue** — round-trip `encode/parse` (com sinal e string) + robustez a bytes faltando.
 - **M1 integração** — `ptpip::PtpIp` + `sony::SonyCamera` reais contra o **mock server**:
   handshake (comando+evento) → `connectionNumber` → `OpenSession` → `GetDeviceInfo` (parse) →
   `dumpAllProps`. Também testa falha de conexão limpa.
+- **M4/M5 mecanismo** — `getPropDesc` / `getPropValue` / `setPropValue` (PTP padrão 0x1014/0x1015/0x1016)
+  contra o mock, incluindo **reflexão Set → Get**. (Quais property codes = FX30 permanece TODO(FX30).)
 
 Rodado com `python3`:
-- `tools/pcap_ptp_decode.py --selftest` → **PASS**
-- `--make-sample` + decode de `test_pcaps/sample.pcap` → transcript PTP-IP completo
-  (handshake, opcodes, data phase com hexdump).
+- `tools/pcap_ptp_decode.py --selftest` → **PASS**; `--make-sample` + decode → transcript PTP-IP completo.
+- `tools/parse_prop_dump.py --selftest` → **PASS** (parser offline do dump SD, best-effort até captura).
 
 ---
 

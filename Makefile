@@ -27,6 +27,7 @@ TEST := \
   test/native/test_framing.cpp \
   test/native/test_ptp_parsers.cpp \
   test/native/test_integration.cpp \
+  test/native/test_props.cpp \
   test/native/test_main.cpp
 
 BIN := $(BUILD)/native_tests

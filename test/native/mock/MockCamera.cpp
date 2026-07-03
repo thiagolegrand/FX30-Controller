@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <cstring>
+#include <map>
 #include <mutex>
 
 namespace nativetest {
@@ -72,6 +73,20 @@ static bool sendResponse(int fd, uint16_t code, uint32_t tid) {
   return writePacket(fd, OPERATION_RESPONSE, p);
 }
 
+// DevicePropDesc sintético conforme o propCode pedido.
+static std::vector<uint8_t> descBytesFor(uint16_t propCode) {
+  if (propCode == 0x5010) return devicePropDescRangeFixture();
+  return devicePropDescEnumFixture();   // default: enum (propCode 0x5003)
+}
+
+// Valor "de fábrica" sintético para um propCode (quando ainda não houve set).
+static std::vector<uint8_t> defaultValueBytesFor(uint16_t propCode) {
+  std::vector<uint8_t> v;
+  if (propCode == 0x5010) putU16(v, uint16_t(int16_t(-3)));  // current do range fixture
+  else                    putU16(v, 200);                    // current do enum fixture
+  return v;
+}
+
 // ---- MockCamera -------------------------------------------------------------
 MockCamera::~MockCamera() { stop(); }
 
@@ -102,9 +117,7 @@ bool MockCamera::start() {
 }
 
 void MockCamera::stop() {
-  if (!_running.exchange(false)) {
-    // já parado; ainda assim garanta o join do accept thread se existir
-  }
+  _running = false;
   if (_listenFd >= 0) { ::shutdown(_listenFd, SHUT_RDWR); ::close(_listenFd); _listenFd = -1; }
   if (_acceptThread.joinable()) _acceptThread.join();
   {
@@ -146,6 +159,9 @@ void MockCamera::serveCommandChannel(int fd) {
   putU32(ack, 0x00010000);                          // protocol version
   if (!writePacket(fd, INIT_COMMAND_ACK, ack)) return;
 
+  // Store de props por conexão: permite round-trip Set -> Get nos testes.
+  std::map<uint16_t, std::vector<uint8_t>> propStore;
+
   // Loop de operações no canal de comando.
   for (;;) {
     uint32_t type; std::vector<uint8_t> body;
@@ -154,19 +170,25 @@ void MockCamera::serveCommandChannel(int fd) {
     if (type != OPERATION_REQUEST) continue;        // ignore ruído
     if (body.size() < 10) continue;
 
+    uint32_t dpi    = getU32(body.data());
     uint16_t opcode = getU16(body.data() + 4);
     uint32_t tid    = getU32(body.data() + 6);
-    uint32_t dpi    = getU32(body.data());
+    uint16_t p0     = body.size() >= 14 ? uint16_t(getU32(body.data() + 10)) : 0;
 
-    // Data phase host->device (se anunciada): consome START + END.
+    // Data phase host->device (se anunciada): consome START + END e coleta bytes.
+    std::vector<uint8_t> outData;
     if (dpi == DPI_DATA_OUT) {
       uint32_t t2; std::vector<uint8_t> b2;
       if (!readPacket(fd, t2, b2)) return;          // START_DATA_PACKET
       if (t2 == START_DATA_PACKET) {
-        // lê pacotes até o END_DATA_PACKET
         for (;;) {
           if (!readPacket(fd, t2, b2)) return;
-          if (t2 == END_DATA_PACKET) break;
+          if (t2 == DATA_PACKET && b2.size() > 4)
+            outData.insert(outData.end(), b2.begin() + 4, b2.end());
+          if (t2 == END_DATA_PACKET) {
+            if (b2.size() > 4) outData.insert(outData.end(), b2.begin() + 4, b2.end());
+            break;
+          }
         }
       }
     }
@@ -176,10 +198,31 @@ void MockCamera::serveCommandChannel(int fd) {
         if (!sendDataPhase(fd, tid, deviceInfoFixture())) return;
         sendResponse(fd, RSP_OK, tid);
         break;
+
+      case sony::OP_GET_DEVICE_PROP_DESC:
+        if (!sendDataPhase(fd, tid, descBytesFor(p0))) return;
+        sendResponse(fd, RSP_OK, tid);
+        break;
+
+      case sony::OP_GET_DEVICE_PROP_VAL: {
+        auto it = propStore.find(p0);
+        const std::vector<uint8_t>& val =
+            (it != propStore.end()) ? it->second : defaultValueBytesFor(p0);
+        if (!sendDataPhase(fd, tid, val)) return;
+        sendResponse(fd, RSP_OK, tid);
+        break;
+      }
+
+      case sony::OP_SET_DEVICE_PROP_VAL:
+        propStore[p0] = outData;           // reflete no próximo Get
+        sendResponse(fd, RSP_OK, tid);
+        break;
+
       case sony::SDIO_GET_ALL_EXT_DEV_PROP:
         if (!sendDataPhase(fd, tid, allExtPropsFixture())) return;
         sendResponse(fd, RSP_OK, tid);
         break;
+
       case sony::OP_OPEN_SESSION:
       case sony::OP_CLOSE_SESSION:
       default:

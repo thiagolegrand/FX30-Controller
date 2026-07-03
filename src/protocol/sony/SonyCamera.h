@@ -70,6 +70,17 @@ public:
   // GetDeviceInfo padrão (funciona mesmo sem o 2º handshake) — smoke test.
   ptp::DeviceInfo getDeviceInfo();
 
+  // ---- Leitura/escrita GENÉRICA de propriedades (PTP padrão ISO 15740) -----
+  // O MECANISMO é padrão e testável; QUAIS property codes são ISO/WB/FPS/etc.
+  // na FX30 é TODO(FX30) (Function List do SDK + captura). Fluxo típico:
+  //   getPropDesc(code) -> obtém dataType/forma; getPropValue(code, dataType).
+  //
+  // OBS(FX30): a Sony pode exigir SDIO_SetExtDevicePropValue (0x9205) no lugar
+  // do SetDevicePropValue (0x1016) padrão. Começamos pelo padrão; confirmar.
+  bool getPropDesc(uint16_t propCode, ptp::DevicePropDesc& out);
+  bool getPropValue(uint16_t propCode, uint16_t dataType, ptp::PtpValue& out);
+  bool setPropValue(uint16_t propCode, const ptp::PtpValue& value);
+
   // Ações de alto nível (dependem dos control codes acima → TODO(FX30)).
   bool recStart();
   bool recStop();

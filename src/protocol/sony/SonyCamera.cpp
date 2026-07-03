@@ -54,6 +54,30 @@ ptp::DeviceInfo SonyCamera::getDeviceInfo() {
   return ptp::parseDeviceInfo(r.data);
 }
 
+bool SonyCamera::getPropDesc(uint16_t propCode, ptp::DevicePropDesc& out) {
+  auto r = _link.transact(OP_GET_DEVICE_PROP_DESC, { propCode }, {}, /*wantData=*/true);
+  if (!r.ok) return false;
+  out = ptp::parseDevicePropDesc(r.data);
+  return out.valid;
+}
+
+bool SonyCamera::getPropValue(uint16_t propCode, uint16_t dataType, ptp::PtpValue& out) {
+  auto r = _link.transact(OP_GET_DEVICE_PROP_VAL, { propCode }, {}, /*wantData=*/true);
+  if (!r.ok) return false;
+  ptp::DevicePropValue pv = ptp::parseDevicePropValue(r.data, dataType);
+  if (!pv.ok) return false;
+  out = pv.value;
+  return true;
+}
+
+bool SonyCamera::setPropValue(uint16_t propCode, const ptp::PtpValue& value) {
+  std::vector<uint8_t> data;
+  ptp::encodePtpValue(data, value);
+  // Padrão PTP (0x1016). OBS(FX30): confirmar se a FX30 exige SDIO 0x9205.
+  auto r = _link.transact(OP_SET_DEVICE_PROP_VAL, { propCode }, data, /*wantData=*/false);
+  return r.ok;
+}
+
 bool SonyCamera::controlDevice(uint16_t controlCode, const std::vector<uint8_t>& value) {
   if (controlCode == 0xFFFF) return false; // ainda não mapeado (TODO(FX30))
   // Padrão típico: SDIO_CONTROL_DEVICE com param = controlCode e data = value.

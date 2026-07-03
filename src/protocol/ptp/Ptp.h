@@ -130,4 +130,22 @@ struct DevicePropDesc {
 // Faz o parse de um DevicePropDesc. valid=true se o header pôde ser lido.
 DevicePropDesc parseDevicePropDesc(const std::vector<uint8_t>& data);
 
+// ---- DevicePropValue (ISO 15740, GetDevicePropValue 0x1015) ----------------
+// O valor "solto" não carrega o tipo na wire: passe o dataType obtido antes via
+// DevicePropDesc. `ok` = false se os bytes não bastam para o tipo.
+struct DevicePropValue {
+  PtpValue value;
+  bool ok = false;
+};
+
+DevicePropValue parseDevicePropValue(const std::vector<uint8_t>& data, uint16_t dataType);
+
+// Serializa um PtpValue para a data phase de SetDevicePropValue (0x1016).
+void encodePtpValue(std::vector<uint8_t>& out, const PtpValue& v);
+
+// Helper para construir um PtpValue inteiro tipado.
+inline PtpValue makeIntValue(uint16_t dataType, int64_t i) {
+  PtpValue v; v.type = dataType; v.i = i; v.isStr = false; return v;
+}
+
 } // namespace ptp

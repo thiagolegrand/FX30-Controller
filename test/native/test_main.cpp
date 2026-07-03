@@ -10,6 +10,7 @@
 void run_framing_tests();
 void run_ptp_parser_tests();
 void run_integration_tests();
+void run_prop_tests();
 
 int main() {
   std::printf("==== FX30 Controller — native tests ====\n");
@@ -17,6 +18,7 @@ int main() {
   run_framing_tests();
   run_ptp_parser_tests();
   run_integration_tests();
+  run_prop_tests();
 
   int checks = minitest::checks();
   int fails  = minitest::failures();

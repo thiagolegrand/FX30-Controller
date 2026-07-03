@@ -137,4 +137,45 @@ DevicePropDesc parseDevicePropDesc(const std::vector<uint8_t>& data) {
   return d;
 }
 
+// ---- DevicePropValue --------------------------------------------------------
+DevicePropValue parseDevicePropValue(const std::vector<uint8_t>& data, uint16_t dataType) {
+  DevicePropValue out;
+  PtpReader r(data.data(), data.size());
+  out.value = r.value(dataType);
+  out.ok = r.ok();
+  return out;
+}
+
+void encodePtpValue(std::vector<uint8_t>& out, const PtpValue& v) {
+  switch (v.type) {
+    case DT_INT8:
+    case DT_UINT8:
+      out.push_back(uint8_t(v.i));
+      break;
+    case DT_INT16:
+    case DT_UINT16:
+      ptpip::putU16(out, uint16_t(v.i));
+      break;
+    case DT_INT32:
+    case DT_UINT32:
+      ptpip::putU32(out, uint32_t(v.i));
+      break;
+    case DT_INT64:
+    case DT_UINT64:
+      ptpip::putU64(out, uint64_t(v.i));
+      break;
+    case DT_STR: {
+      // String PTP: u8 count(inclui null) + chars UTF-16LE.
+      if (v.s.empty()) { out.push_back(0); break; }
+      out.push_back(uint8_t(v.s.size() + 1));
+      for (char c : v.s) { out.push_back(uint8_t(c)); out.push_back(0); }
+      out.push_back(0); out.push_back(0);
+      break;
+    }
+    default:
+      // Tipos array/128-bit não são serializados aqui (TODO se surgirem).
+      break;
+  }
+}
+
 } // namespace ptp
