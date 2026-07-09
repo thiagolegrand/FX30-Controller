@@ -44,6 +44,7 @@ private:
   bool connectFlow();
   void handle(core::Command cmd);
   void dumpPropsToSerial();   // RE (M4/M5): blob 0x9209 em hex na serial
+  void refreshStatus();       // M4: lê props 0x9209 -> AppState (ISO/SH/Iris/WB)
 
   core::AppState&       _state;
   core::CommandQueue&   _queue;

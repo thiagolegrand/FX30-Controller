@@ -118,4 +118,35 @@ ptpip::OpResult SonyCamera::dumpAllProps() {
   return _link.transact(SDIO_GET_ALL_EXT_DEV_PROP, {}, {}, /*wantData=*/true);
 }
 
+// ---- Parser do dump 0x9209 (formato Sony validado na FX30) ------------------
+std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob) {
+  std::vector<ExtProp> out;
+  ptp::PtpReader r(blob.data(), blob.size());
+  uint64_t count = r.u64();
+  for (uint64_t i = 0; i < count && r.ok(); ++i) {
+    ExtProp p;
+    p.code   = r.u16();
+    p.type   = r.u16();
+    p.getSet = r.u8();
+    r.u8();                     // isEnabled — byte EXTRA do formato Sony
+    r.value(p.type);            // default (descartado)
+    p.current = r.value(p.type);
+    uint8_t form = r.u8();
+    if (form == ptp::FORM_RANGE) {
+      r.value(p.type); r.value(p.type); r.value(p.type);   // min/max/step
+    } else if (form == ptp::FORM_ENUM) {
+      uint16_t n = r.u16();
+      for (uint16_t k = 0; k < n && r.ok(); ++k) r.value(p.type);
+    }
+    if (!r.ok()) break;         // truncou no meio: descarta prop parcial
+    out.push_back(p);
+  }
+  return out;
+}
+
+const ExtProp* findExtProp(const std::vector<ExtProp>& v, uint16_t code) {
+  for (const auto& p : v) if (p.code == code) return &p;
+  return nullptr;
+}
+
 } // namespace sony

@@ -95,8 +95,8 @@ valor `current` do dump bateu com o valor exibido na câmera.
 | **WB Temp. de cor (Kelvin)** | `0xD20F` | u16 (range 2500–9900, passo 100) | 5500 → **5500K** | ✅ bateu | `[CAP]` |
 | **EV/exposição** | `0xD218` (i8, range -1..100) e/ou `0xD20E` (u8) | — | mudaram ao alterar EV 0→−2.0 (`0xD218` 33→17, `0xD20E` 5→4) | ✅ *diff* identificou | `[CAP]` |
 | ~~Exposure Comp~~ `0x5010` | `0x5010` | i16 | ficou 0 mesmo com EV=−2.0 | ❌ **NÃO é o EV** (match 0/0.0 era coincidência) | — |
-| **Shutter (velocidade)** | `0xD20D` | u32 = `num<<16 \| den` | `0x00010064` → **1/100** (0xFFFFFFFF quando em modo ângulo) | ✅ *diff* (setou 1/100) | `[CAP]` |
-| ISO base (sensor) | `0xD21E` | u32 | 800 fixo (não acompanha o EI exibido — Cine EI) | ⚠️ é a base, não o EI | `[CAP?]` |
+| **Shutter** | `0xD20D` | u32 = `num<<16 \| den` | `0x00010064` → **1/100**; em modo ÂNGULO reporta a fração equivalente (90°@23.98p → `0x10060` = **1/96** ✅); **`0xFFFFFFFF` = shutter OFF** (não "modo ângulo") | ✅ *diff* ao vivo | `[CAP]` |
+| **ISO** | `0xD21E` | u32 | Em **Flexible ISO** segue o ISO real ao vivo (12800→8000 ✅); em **Cine EI** trava na base **800** | ✅ *diff* ao vivo | `[CAP]` |
 | Nível de exposição (medido) | `0xD218` (i8), `0xD20E` (u8) | — | mudam com EV **e** ISO (readout, não setável) | `[CAP]` diff | `[HIP]` |
 | (código `0xD214` u32=37320000: estável, significado desconhecido) | `0xD214` | u32 | — | não é shutter | `[HIP]` |
 | White Balance (modo) | `0x5005` | u16 (enum 12) | 32786 | estrutural | `[CAP?]` |
@@ -110,6 +110,16 @@ valor `current` do dump bateu com o valor exibido na câmera.
 Blob cru completo + parse em `scratchpad/props.bin` (sessão 2026-07-08). Os `[CAP?]`
 estruturais precisam de um valor exibido para confirmar; os `[HIP]` precisam de *diff*
 (mudar na câmera e ver qual `current` muda).
+
+**NÃO estão no `0x9209`** (testado por diff ao vivo, 2026-07-09 — nenhum dos 22 códigos
+se moveu): **valor do EI** (Cine EI), **flag de modo Cine EI/Flexible ISO**, e **frame
+rate do projeto** (23.98→59.94). Consequências: (a) não dá para converter a fração do
+`0xD20D` em ângulo sem o fps; (b) não dá para saber se o `0xD21E`=800 é "base Cine EI"
+ou "ISO flex em 800". **Próxima fronteira: `SDIO_GetExtDeviceInfo (0x9202)`** — já é
+chamado no handshake mas a resposta é DESCARTADA; parsear para obter a lista completa
+de props/controls suportados (e possivelmente ler os que faltam via 0x1015/0x9205).
+`0xD214` (u32=0x2397540=37.320.000) segue desconhecido — estável sob mudanças de
+ângulo, EI e fps.
 
 → Alimenta o M4 (leitura de status) e o M5 (menus de set).
 

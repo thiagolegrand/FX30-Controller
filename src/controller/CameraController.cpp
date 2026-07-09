@@ -118,6 +118,52 @@ void CameraController::dumpPropsToSerial() {
   Serial.flush();
 }
 
+void CameraController::refreshStatus() {
+  // Lê todas as props estendidas (0x9209), extrai os códigos confirmados da FX30
+  // e publica formatado no AppState. Falha na leitura = link caiu -> reconecta.
+  ptpip::OpResult r = _cam.dumpAllProps();
+  if (!r.ok) { _link.close(); return; }
+  std::vector<sony::ExtProp> props = sony::parseAllExtProps(r.data);
+
+  String iris = "--", sh = "--", wb = "--", iso = "--";
+  char buf[16];
+  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_IRIS)) {
+    long v = (long)p->current.i;                       // FNumber×100
+    snprintf(buf, sizeof(buf), "f/%ld.%ld", v / 100, (v % 100) / 10);
+    iris = buf;
+  }
+  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_SHUTTER)) {
+    uint32_t v = (uint32_t)p->current.i;               // (num<<16)|den
+    if (v != 0xFFFFFFFFu) {
+      snprintf(buf, sizeof(buf), "%u/%u", unsigned(v >> 16), unsigned(v & 0xFFFF));
+      sh = buf;
+    } else {
+      sh = "ANG";  // câmera em modo ângulo: valor do ângulo = TODO(FX30) (diff)
+    }
+  }
+  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_WB_KELVIN)) {
+    snprintf(buf, sizeof(buf), "%ldK", (long)p->current.i);
+    wb = buf;
+  }
+  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_ISO_BASE)) {
+    snprintf(buf, sizeof(buf), "%ld", (long)p->current.i);
+    iso = buf;
+  }
+  _state.update([&](core::CameraSnapshot& s){
+    s.iris = iris; s.shutter = sh; s.wb = wb; s.iso = iso;
+  });
+  Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
+                iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
+
+  // RE ao vivo: todas as props num linha só — mude um parâmetro na câmera e o
+  // código que se mover é ele. (Ferramenta de mapeamento; remover ao fechar M4.)
+  Serial.print("[props]");
+  for (const auto& p : props)
+    Serial.printf(" %04X=%llX", p.code, (unsigned long long)(uint64_t)p.current.i);
+  Serial.println();
+  Serial.flush();
+}
+
 void CameraController::handle(Command cmd) {
   switch (cmd) {
     case Command::REC_TOGGLE:
@@ -147,7 +193,7 @@ void CameraController::handle(Command cmd) {
     }
 
     case Command::REFRESH_STATUS:
-      // M4: aqui entrará o poll de props de status (ISO/WB/SH/IRIS/FPS/media).
+      refreshStatus();
       break;
 
     case Command::CONNECT:
@@ -180,13 +226,12 @@ void CameraController::runLoop() {
       handle(cmd);
     }
 
-    // Keep-alive: a FX30 desassocia o cliente (~30s) se a sessão PTP-IP fica
-    // ociosa. Uma operação leve periódica (GetDeviceInfo) mantém o link vivo,
-    // como o app oficial faz pollando propriedades. Se falhar, o socket caiu:
-    // fecha p/ reconectar no próximo laço.
+    // Poll de status (M4) + keep-alive: a FX30 desassocia o cliente (~30s) se a
+    // sessão fica ociosa. Ler as props a cada 2s atualiza a tela E mantém o link
+    // vivo (como o app oficial faz). Se a leitura falhar, o socket caiu.
     if (_link.isConnected() && millis() - _lastKeepAliveMs > 2000) {
       _lastKeepAliveMs = millis();
-      if (!_cam.getDeviceInfo().valid) _link.close();
+      refreshStatus();
     }
 
     if (!_link.isConnected()) {

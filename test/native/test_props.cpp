@@ -98,7 +98,46 @@ static void test_prop_desc_value_over_mock() {
   cam.stop();
 }
 
+// Parser do dump 0x9209 (formato Sony: u64 count + byte extra isEnabled + form).
+static void test_sony_ext_props() {
+  TEST_GROUP("props/sony_ext_props");
+
+  std::vector<uint8_t> b;
+  ptpip::putU64(b, 2);  // count (u64!)
+  // prop 1: Iris 0x5007 u16, getSet=1, isEnabled=1, default=0, current=450, form=NONE
+  ptpip::putU16(b, sony::FX_IRIS); ptpip::putU16(b, ptp::DT_UINT16);
+  b.push_back(1); b.push_back(1);
+  ptpip::putU16(b, 0); ptpip::putU16(b, 450);
+  b.push_back(ptp::FORM_NONE);
+  // prop 2: Shutter 0xD20D u32, isEnabled=1, current=65636 (1/100), form=RANGE
+  ptpip::putU16(b, sony::FX_SHUTTER); ptpip::putU16(b, ptp::DT_UINT32);
+  b.push_back(0); b.push_back(1);
+  ptpip::putU32(b, 0); ptpip::putU32(b, 65636);
+  b.push_back(ptp::FORM_RANGE);
+  ptpip::putU32(b, 1); ptpip::putU32(b, 0xFFFFFFFFu); ptpip::putU32(b, 1);  // min/max/step
+
+  std::vector<sony::ExtProp> props = sony::parseAllExtProps(b);
+  CHECK_EQ_INT(props.size(), 2);
+
+  const sony::ExtProp* iris = sony::findExtProp(props, sony::FX_IRIS);
+  CHECK(iris != nullptr);
+  if (iris) CHECK_EQ_INT(iris->current.i, 450);
+
+  // Achar o shutter com o valor certo PROVA que o byte extra isEnabled e o skip
+  // do form RANGE foram tratados (senão a prop 2 desincronizaria).
+  const sony::ExtProp* sh = sony::findExtProp(props, sony::FX_SHUTTER);
+  CHECK(sh != nullptr);
+  if (sh) CHECK_EQ_INT(uint32_t(sh->current.i), 65636u);
+
+  CHECK(sony::findExtProp(props, 0x9999) == nullptr);
+
+  // Robustez: blob truncado não estoura (retorna o que deu p/ ler, sem crash).
+  std::vector<uint8_t> trunc(b.begin(), b.begin() + 15);
+  sony::parseAllExtProps(trunc);  // não deve travar/estourar
+}
+
 void run_prop_tests() {
   test_value_roundtrip();
   test_prop_desc_value_over_mock();
+  test_sony_ext_props();
 }

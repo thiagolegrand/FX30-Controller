@@ -58,6 +58,31 @@ enum SonyControlCode : uint16_t {
   CTRL_AF_TOGGLE    = 0xFFFF, // TODO(FX30): AF on/off
 };
 
+// ---- Property codes FX30 confirmados (dump 0x9209 + diff no HW real) --------
+// Fonte: docs/RE_FX30.md §4. Formatos observados na câmera.
+enum FxProp : uint16_t {
+  FX_IRIS      = 0x5007,  // u16, FNumber×100 (450 = f/4.5)
+  FX_SHUTTER   = 0xD20D,  // u32, (num<<16)|den (0x00010064 = 1/100); 0xFFFFFFFF = modo ângulo
+  FX_WB_KELVIN = 0xD20F,  // u16, Kelvin (5500)
+  FX_ISO_BASE  = 0xD21E,  // u32, ISO base do sensor (800 em Cine EI)
+};
+
+// Uma propriedade estendida do dump SDIO_GET_ALL_EXT_DEV_PROP (0x9209).
+struct ExtProp {
+  uint16_t      code   = 0;
+  uint16_t      type   = 0;
+  uint8_t       getSet = 0;
+  ptp::PtpValue current;
+};
+
+// Parseia o blob do 0x9209. Formato Sony (validado na FX30): u64 count + por
+// prop {code(2) type(2) getSet(1) isEnabled(1) default(val) current(val)
+// formFlag(1) form}. Robusto a truncamento (PtpReader com bounds-check).
+std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob);
+
+// Acha uma prop por código (nullptr se ausente).
+const ExtProp* findExtProp(const std::vector<ExtProp>& v, uint16_t code);
+
 class SonyCamera {
 public:
   explicit SonyCamera(ptpip::PtpIp& link) : _link(link) {}
