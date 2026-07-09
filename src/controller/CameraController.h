@@ -11,6 +11,7 @@
 #include <Arduino.h>
 #include "core/AppState.h"
 #include "core/Events.h"
+#include "hal/Display.h"
 #include "net/WiFiManager.h"
 #include "net/WiFiTransport.h"
 #include "protocol/ptpip/PtpIp.h"
@@ -39,12 +40,18 @@ public:
     static_cast<CameraController*>(self)->runLoop();
   }
 
+  // M6 (Live View): EXCEÇÃO à regra "UI desenha, rede não" — em modo LV a task
+  // de rede desenha os frames JPEG direto no display, e a UI (que vê s.liveView)
+  // PARA de desenhar. Sem sobreposição de acesso -> sem corrida.
+  void setDisplay(hal::Display* d) { _disp = d; }
+
 private:
   void runLoop();
   bool connectFlow();
   void handle(core::Command cmd);
   void dumpPropsToSerial();   // RE (M4/M5): blob 0x9209 em hex na serial
   void dumpBlobToSerial(const char* tag, const std::vector<uint8_t>& data);
+  void lvTick();              // M6: busca+desenha um frame de Live View
   void refreshStatus();       // M4: lê props 0x9209 -> AppState (ISO/SH/Iris/WB)
 
   core::AppState&       _state;
@@ -62,6 +69,18 @@ private:
   uint32_t _lastKeepAliveMs = 0;   // último keep-alive PTP-IP (evita deauth ~30s)
   uint32_t _lastExtInfoMs = 0;     // última emissão do blob 0x9202 (RE)
   bool     _reMode = false;        // emissões de RE na serial (tecla `p`)
+  uint16_t _lastWbK = 0;           // último WB Kelvin lido (base p/ WB±100)
+
+  // M6 Live View (experimental)
+  hal::Display* _disp = nullptr;   // display p/ desenhar frames em modo LV
+  bool     _lvMode = false;        // LV ativo (tecla `g`)
+  uint8_t  _lvFails = 0;           // falhas consecutivas -> desiste sozinho
+  bool     _lvTriedAltHandle = false;
+
+  // Browser de props: valores do poll anterior p/ marcar `changed`
+  uint32_t _prevPropVal[core::kMaxPropRows] = {0};
+  uint16_t _prevPropCode[core::kMaxPropRows] = {0};
+  uint8_t  _prevPropCount = 0;
 };
 
 } // namespace controller

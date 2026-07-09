@@ -111,7 +111,7 @@ void PtpIp::close() {
 OpResult PtpIp::transact(uint16_t opcode,
                          const std::vector<uint32_t>& params,
                          const std::vector<uint8_t>& sendData,
-                         bool wantData, uint32_t timeoutMs) {
+                         bool wantData, uint32_t timeoutMs, size_t maxDataLen) {
   OpResult res;
   if (!_cmd || !_cmd->connected()) return res;
 
@@ -141,17 +141,26 @@ OpResult PtpIp::transact(uint16_t opcode,
   uint32_t type; std::vector<uint8_t> body;
   std::vector<uint8_t> incoming;
   bool sawEnd = false;
+  bool discard = false;   // payload maior que maxDataLen: drena sem guardar
 
   for (int guard = 0; guard < 4096; ++guard) {
     if (!recvPacket(*_cmd, type, body, timeoutMs)) break;
 
     if (type == START_DATA_PACKET) {
-      continue; // body: transactionId(4) + totalLen(8); dados vêm nos DATA/END
+      // body: transactionId(4) + totalLen(8). Se exceder o teto, descartamos o
+      // conteúdo (mantendo o protocolo em sincronia) em vez de alocar.
+      if (maxDataLen && body.size() >= 12 && getU64(body.data() + 4) > maxDataLen) {
+        discard = true;
+        res.dataTruncated = true;
+      }
+      continue;
     } else if (type == DATA_PACKET) {
-      if (body.size() > 4) incoming.insert(incoming.end(), body.begin() + 4, body.end());
+      if (!discard && body.size() > 4)
+        incoming.insert(incoming.end(), body.begin() + 4, body.end());
       continue;
     } else if (type == END_DATA_PACKET) {
-      if (body.size() > 4) incoming.insert(incoming.end(), body.begin() + 4, body.end());
+      if (!discard && body.size() > 4)
+        incoming.insert(incoming.end(), body.begin() + 4, body.end());
       sawEnd = true;
       continue; // ainda esperamos a OperationResponse
     } else if (type == OPERATION_RESPONSE) {

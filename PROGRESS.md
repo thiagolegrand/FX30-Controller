@@ -3,9 +3,11 @@
 Documento vivo: **feito / decisões de design / lista de `TODO(FX30)`**.
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 
-_Última atualização: 2026-07-09 (v1.3 — controle funcionando na FX30 real:
-status ao vivo, REC, ISO/Shutter por passo; fixtures de regressão com blobs
-reais; credenciais persistidas em NVS; RE atrás da tecla `p`)._
+_Última atualização: 2026-07-09 (v1.4 — Live View experimental (`g`), browser
+de props no aparelho (`m`, com destaque do que mudou), tela principal v2 (valores
+grandes + cronômetro REC), auto-repeat nas teclas de ajuste, teto de payload no
+transporte (sem PSRAM), fix PSRAM no ini, experimentos WB `w`/`q` e D200 `y`/`t`
+reflashados de verdade — a 1ª tentativa tinha build quebrado por case duplicado)._
 
 ---
 
@@ -19,7 +21,7 @@ reais; credenciais persistidas em NVS; RE atrás da tecla `p`)._
 | M3 | REC/Shutter/AF | 🟢 **REC FUNCIONANDO na FX30** (tecla `a` → câmera grava): `0xD2C8` via 0x9207, payload u16 2/1. Codes anunciados pelo 0x9202 (D2C1=AF, D2C2=still — falta teste comportamental) | ✅ [CAP] comportamental 2026-07-09; docs/RE_FX30 §3 |
 | M4 | Leitura de status | 🟢 **FUNCIONANDO NO HW**: tela mostra Iris/Shutter/WB/ISO ao vivo (poll 0x9209 a cada 2 s). Codes ✅[CAP]: Iris `0x5007`, Shutter `0xD20D` (num<<16\|den; FFFFFFFF=OFF; ângulo→fração equiv.), WB-K `0xD20F`, ISO `0xD21E` (flex=real; Cine EI=base 800). **Fora do 0x9209**: EI, flag Cine EI, fps → próxima fronteira 0x9202 | validado pelo usuário na FX30; docs/RE_FX30 §4 |
 | M5 | Set de parâmetros | 🟢 **ISO (`b`/`n`) e SHUTTER (`c`/`v`, modo speed) por passo FUNCIONANDO na FX30**: `0x9207` + i8 ±1. Íris (`d`/`f`) = mesmo mecanismo, aguarda lente de íris eletrônica. Shutter em ângulo não responde (outro caminho, 0xD200?). Absoluto 0x9205 não serve (clampa/AUTO) | ✅ [CAP] comportamental 2026-07-09; docs/RE_FX30 §3 |
-| M6 | Live View | ⬜ | — |
+| M6 | Live View | 🟡 **implementado, não testado** (v1.4): tecla `g` → GetObject `0xFFFFC002` (+fallback C001), teto 100KB/frame (FN8 sem PSRAM), drawJpg escala 0.375, auto-desiste após 5 falhas com log `[lv]` p/ RE | aguarda teste no HW |
 | M7 | OTA + energia | ⬜ | — |
 
 Legenda: 🟢 pronto/verde · 🟡 parcial · ⬜ não iniciado.

@@ -11,19 +11,27 @@ namespace hal {
 
 class Keyboard {
 public:
-  // Retorna true e preenche `out` se houve uma tecla recém-pressionada.
-  // Não bloqueia (a UI chama a cada frame). Debounce: o scan da matriz gera
-  // múltiplos isChange() por toque físico -> ignora repetição da mesma tecla
-  // dentro de 250 ms (sem isso, 1 toque = 2-3 comandos na fila).
+  // Retorna true e preenche `out` quando há tecla nova (borda) OU quando uma
+  // tecla de AJUSTE é segurada (auto-repeat: 450 ms de espera, depois a cada
+  // 180 ms — ergonomia p/ subir/descer ISO/shutter sem metralhar o teclado).
+  // Detecção por borda (c != _lastKey) também elimina o jitter do scan da
+  // matriz (que gerava 2-3 eventos por toque físico).
   bool poll(char& out) {
-    if (!M5Cardputer.Keyboard.isChange()) return false;
-    if (!M5Cardputer.Keyboard.isPressed()) return false;
+    uint32_t now = millis();
+    if (!M5Cardputer.Keyboard.isPressed()) { _lastKey = 0; return false; }
     auto st = M5Cardputer.Keyboard.keysState();
-    for (auto c : st.word) {
-      uint32_t now = millis();
-      if (c == _lastKey && now - _lastMs < 250) return false;
-      _lastKey = c;
-      _lastMs  = now;
+    char c = 0;
+    for (auto ch : st.word) { c = ch; break; }
+    if (!c) return false;
+
+    if (c != _lastKey) {                      // borda: tecla nova
+      _lastKey = c; _pressMs = now; _lastMs = now;
+      out = c;
+      return true;
+    }
+    // Segurada: repete SÓ para teclas de ajuste (nunca REC/AF/still/toggles).
+    if (isRepeatable(c) && now - _pressMs > 450 && now - _lastMs > 180) {
+      _lastMs = now;
       out = c;
       return true;
     }
@@ -31,7 +39,21 @@ public:
   }
 
 private:
+  static bool isRepeatable(char c) {
+    switch (c) {
+      case 'b': case 'n':            // ISO ±
+      case 'c': case 'v':            // shutter ±
+      case 'd': case 'f':            // íris ±
+      case 'w': case 'q':            // WB ±
+      case 'y': case 't':            // D200 ± (experimento)
+        return true;
+      default:
+        return false;
+    }
+  }
+
   char     _lastKey = 0;
+  uint32_t _pressMs = 0;
   uint32_t _lastMs  = 0;
 };
 

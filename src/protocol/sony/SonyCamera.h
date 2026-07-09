@@ -31,10 +31,16 @@ enum StdOp : uint16_t {
   OP_GET_DEVICE_INFO      = 0x1001,
   OP_OPEN_SESSION         = 0x1002,
   OP_CLOSE_SESSION        = 0x1003,
+  OP_GET_OBJECT           = 0x1009,
   OP_GET_DEVICE_PROP_DESC = 0x1014,
   OP_GET_DEVICE_PROP_VAL  = 0x1015,
   OP_SET_DEVICE_PROP_VAL  = 0x1016,
 };
+
+// Handle "mágico" do frame de Live View nas Sony (fonte: libgphoto2 [EX],
+// ptp_sony: objeto 0xFFFFC002 = frame JPEG do liveview via GetObject).
+// TODO(FX30): confirmar que a FX30 responde a este handle (M6, experimental).
+constexpr uint32_t SONY_LV_HANDLE = 0xFFFFC002u;
 
 // ---- Opcodes Sony (SDIO) ----------------------------------------------------
 // fonte: FX30_Cardputer_Relatorio Apêndice A, atribuído a sequoia-ptpy sony.py
@@ -159,6 +165,10 @@ public:
 
   // Dump bruto de propriedades (M2): salvar no SD e decifrar offline.
   ptpip::OpResult dumpAllProps();  // SDIO_GET_ALL_EXT_DEV_PROP
+
+  // M6 (experimental): busca um frame de Live View (GetObject no handle Sony).
+  // Retorna o blob cru (JPEG com preâmbulo proprietário — procurar 0xFFD8).
+  ptpip::OpResult fetchLiveViewFrame(uint32_t handle = SONY_LV_HANDLE);
 
   bool recording() const { return _recording; }
 

@@ -45,43 +45,75 @@ void ScreenMain::drawError(const String& msg) {
 void ScreenMain::drawMain(const core::CameraSnapshot& s) {
   auto& d = _d.gfx();
   d.fillScreen(BG);
-  header("CONNECTED", hal::color::OK);  // qualificado: 'OK' colide com enum STATUS::OK da ROM (ets_sys.h)
 
-  const int x = 4;
-  int y = 20;
-  d.setTextColor(s.recording ? REC : DIM, BG);
-  d.setCursor(x, y); d.print(s.recording ? "\x07 REC" : "  REC");
-  d.setTextColor(TXT, BG);
-  d.setCursor(x + 60, y);  d.print("00:00:00");            // rec time (M4)
+  // ---- Barra superior: REC (com cronômetro) ou modelo conectado ------------
+  if (s.recording) {
+    d.fillRect(0, 0, d.width(), 18, REC);
+    d.setTextColor(TXT, REC);
+    d.setCursor(4, 5);
+    uint32_t el = s.recStartMs ? (millis() - s.recStartMs) / 1000 : 0;
+    d.printf("\x07 REC  %02u:%02u", (unsigned)(el / 60), (unsigned)(el % 60));
+    d.setCursor(d.width() - d.textWidth(s.model.c_str()) - 4, 5);
+    d.print(s.model.c_str());
+  } else {
+    d.fillRect(0, 0, d.width(), 18, BAR);
+    d.setTextColor(ACCENT, BAR);
+    d.setCursor(4, 5); d.print("SONY FX30");
+    d.setTextColor(hal::color::OK, BAR);   // 'OK' qualificado (colide c/ ROM)
+    int w = d.textWidth("CONNECTED");
+    d.setCursor(d.width() - w - 4, 5); d.print("CONNECTED");
+  }
+
+  // ---- Valores principais em fonte GRANDE (leitura à distância) ------------
+  // Duas linhas, 2 colunas: ISO | SHUTTER  //  IRIS | WB
+  struct { const char* label; const String* val; } cells[4] = {
+    { "ISO",  &s.iso }, { "SH",   &s.shutter },
+    { "IRIS", &s.iris }, { "WB",  &s.wb },
+  };
+  for (int i = 0; i < 4; ++i) {
+    int cx = (i % 2) ? 124 : 4;
+    int cy = (i / 2) ? 72 : 26;
+    d.setTextSize(1);
+    d.setTextColor(DIM, BG);
+    d.setCursor(cx, cy); d.print(cells[i].label);
+    d.setTextSize(2);
+    d.setTextColor(TXT, BG);
+    d.setCursor(cx, cy + 12); d.print(cells[i].val->c_str());
+  }
+  d.setTextSize(1);
+
+  // ---- Linha de contexto + rodapé -------------------------------------------
   d.setTextColor(DIM, BG);
-  d.setCursor(x + 140, y); d.print("TC --");               // (M2/M3)
+  d.setCursor(4, 108);
+  if (s.battery >= 0) d.printf("bat %d%%  fw %s", s.battery, s.firmware.c_str());
+  else                d.printf("fw %s", s.firmware.c_str());
 
-  y += 16;
-  d.setTextColor(TXT, BG);
-  d.setCursor(x, y);
-  if (s.battery >= 0) d.printf("Bat %d%%", s.battery);
-  else                d.print("Bat --");
-  d.setTextColor(DIM, BG);
-  d.setCursor(x + 90, y); d.printf("Media %s", s.media.c_str());
-
-  y += 16;
-  d.setTextColor(TXT, BG);
-  d.setCursor(x, y);       d.printf("FPS %s", s.fps.c_str());
-  d.setCursor(x + 70, y);  d.printf("ISO %s", s.iso.c_str());
-  d.setCursor(x + 140, y); d.printf("WB %s",  s.wb.c_str());
-
-  y += 16;
-  d.setCursor(x, y);       d.printf("SH %s",   s.shutter.c_str());
-  d.setCursor(x + 70, y);  d.printf("IRIS %s", s.iris.c_str());
-
-  y += 16;
-  d.setTextColor(DIM, BG);
-  d.setCursor(x, y); d.printf("CODEC %s  %s", s.codec.c_str(), s.model.c_str());
-
-  // rodapé de teclas (mapa real do firmware)
   d.setTextColor(ACCENT, BG);
-  d.setCursor(x, d.height() - 12);
-  d.print("a:REC b/n:ISO c/v:SH d/f:IRIS x:AF");
+  d.setCursor(4, d.height() - 12);
+  d.print("a:REC b/n:ISO c/v:SH d/f:IRIS m:props");
+}
+
+void ScreenMain::drawProps(const core::CameraSnapshot& s) {
+  // Browser de props (RE no aparelho): 2 colunas x 11 linhas = 22 props.
+  // Valores que mudaram no último poll ficam em destaque (ACCENT) — mude um
+  // parâmetro na câmera e veja qual código pisca, sem precisar de computador.
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3); d.print("PROPS (0x9209)  m:voltar");
+
+  for (uint8_t i = 0; i < s.propCount && i < core::kMaxPropRows; ++i) {
+    int col = i / 11;
+    int row = i % 11;
+    if (col > 1) break;                      // só 22 cabem; extra fica de fora
+    int x = 4 + col * 120;
+    int y = 17 + row * 10;
+    d.setTextColor(DIM, BG);
+    d.setCursor(x, y); d.printf("%04X", s.props[i].code);
+    d.setTextColor(s.props[i].changed ? ACCENT : TXT, BG);
+    d.setCursor(x + 30, y); d.printf("%lX", (unsigned long)s.props[i].value);
+  }
 }
 
 void ScreenMain::toast(const char* msg) {

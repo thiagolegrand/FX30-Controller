@@ -43,6 +43,7 @@ ui::Menus      g_menus(g_disp);
 static uint8_t g_guid[16] = {0};
 static core::Phase g_lastPhase = core::Phase::BOOT;
 static uint32_t g_lastDraw = 0;
+static bool g_uiProps = false;   // tela do browser de props (tecla m)
 
 // GUID do host derivado do MAC (estável entre reboots).
 static void makeGuid() {
@@ -72,7 +73,17 @@ static void onKey(char c) {
     case 'e': g_screen.toast("MENU (M5)");       break;
     case 'p': g_queue.post(core::Command::RE_TOGGLE);
               g_screen.toast("RE serial on/off"); break;
-    case 'g': g_screen.toast("Live View (M6)");  break;
+    case 'w': g_queue.post(core::Command::WB_UP);
+              g_screen.toast("WB +100K");         break;
+    case 'q': g_queue.post(core::Command::WB_DOWN);
+              g_screen.toast("WB -100K");         break;
+    case 'y': g_queue.post(core::Command::D200_UP);
+              g_screen.toast("D200 +1 (exp)");    break;
+    case 't': g_queue.post(core::Command::D200_DOWN);
+              g_screen.toast("D200 -1 (exp)");    break;
+    case 'g': g_queue.post(core::Command::LV_TOGGLE);
+              g_screen.toast("Live View...");     break;
+    case 'm': g_uiProps = !g_uiProps;             break;  // alterna tela de props
     case 'h': g_queue.post(core::Command::DUMP_PROPS);
               g_screen.toast("dump props -> SD"); break;
     case 'x': g_queue.post(core::Command::AUTOFOCUS);
@@ -87,6 +98,10 @@ static void onKey(char c) {
 
 // Renderiza conforme a fase atual (chamado pelo loop de UI).
 static void render(const core::CameraSnapshot& s) {
+  // M6: em Live View a task de REDE desenha os frames; a UI não toca no
+  // display (evita corrida). Teclas continuam funcionando (g = sair).
+  if (s.liveView) return;
+
   switch (s.phase) {
     case core::Phase::BOOT:
     case core::Phase::WIFI:
@@ -95,7 +110,8 @@ static void render(const core::CameraSnapshot& s) {
                                                 : "Conectando...");
       break;
     case core::Phase::READY:
-      g_screen.drawMain(s);
+      if (g_uiProps) g_screen.drawProps(s);
+      else           g_screen.drawMain(s);
       break;
     case core::Phase::ERROR:
       g_screen.drawError(s.status);
@@ -122,6 +138,7 @@ void setup() {
   String ssid, pass;
   if (!g_store.loadWifi(ssid, pass)) { ssid = CAM_SSID; pass = CAM_PASS; }
   g_ctrl.configure(ssid, pass, g_guid, "Cardputer-FX30");
+  g_ctrl.setDisplay(&g_disp);   // M6: rede desenha o Live View direto na tela
 
   // Task de rede fixada no core 0 (a UI/loop roda no core 1).
   xTaskCreatePinnedToCore(controller::CameraController::taskEntry, "net",

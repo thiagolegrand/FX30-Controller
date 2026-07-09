@@ -27,6 +27,11 @@ enum class Command : uint8_t {
   IRIS_UP,        // M5: íris +1 passo (0x5007, fecha)
   IRIS_DOWN,      // M5: íris -1 passo (abre)
   RE_TOGGLE,      // liga/desliga as emissões de RE na serial ([props]/[E])
+  WB_UP,          // WB Kelvin +100 (0xD20F via 0x9205, absoluto)
+  WB_DOWN,        // WB Kelvin -100
+  D200_UP,        // RE: step +1 no 0xD200 (candidato a ângulo do shutter)
+  D200_DOWN,      // RE: step -1 no 0xD200
+  LV_TOGGLE,      // M6: liga/desliga Live View (experimental)
 };
 
 class CommandQueue {

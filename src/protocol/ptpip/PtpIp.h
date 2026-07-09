@@ -28,6 +28,7 @@ namespace ptpip {
 struct OpResult {
   bool                 ok = false;
   uint16_t             responseCode = 0;
+  bool                 dataTruncated = false; // payload excedeu maxDataLen (descartado)
   std::vector<uint8_t> data;                 // payload da data phase (se houver)
   uint32_t             respParams[5] = {0};  // até 5 parâmetros na resposta
 };
@@ -53,15 +54,19 @@ public:
   const char* lastError() const { return _lastErr; }
 
   // Executa uma operação PTP no canal de comando.
-  //  opcode  : código da operação (ex.: 0x1002 OpenSession, ou Sony 0x92xx)
-  //  params  : parâmetros da operação (0..5)
-  //  sendData: dados a enviar na data phase (host->device), pode ser vazio
-  //  wantData: se true, tenta ler data phase (device->host)
+  //  opcode    : código da operação (ex.: 0x1002 OpenSession, ou Sony 0x92xx)
+  //  params    : parâmetros da operação (0..5)
+  //  sendData  : dados a enviar na data phase (host->device), pode ser vazio
+  //  wantData  : se true, tenta ler data phase (device->host)
+  //  maxDataLen: 0 = sem limite; senão, payloads device->host maiores são
+  //              DRENADOS e descartados (dataTruncated=true) em vez de estourar
+  //              a RAM — essencial p/ Live View no ESP32 sem PSRAM.
   OpResult transact(uint16_t opcode,
                     const std::vector<uint32_t>& params = {},
                     const std::vector<uint8_t>& sendData = {},
                     bool wantData = false,
-                    uint32_t timeoutMs = 8000);
+                    uint32_t timeoutMs = 8000,
+                    size_t maxDataLen = 0);
 
   uint32_t nextTransactionId() { return ++_transactionId; }
   uint32_t connectionNumber() const { return _connNumber; }

@@ -16,6 +16,7 @@ public:
   void drawConnecting(const char* msg);
   void drawError(const String& msg);
   void drawMain(const core::CameraSnapshot& s);
+  void drawProps(const core::CameraSnapshot& s);  // browser de props (tecla m)
   void toast(const char* msg);
 
 private:

@@ -14,10 +14,20 @@ namespace core {
 
 enum class Phase { BOOT, WIFI, CONNECT, READY, ERROR };
 
+// Linha do browser de props (RE no aparelho): código + valor + flag de mudança.
+struct PropRow {
+  uint16_t code = 0;
+  uint32_t value = 0;      // todas as props da FX30 cabem em u32
+  bool     changed = false; // mudou desde o poll anterior (destaque na UI)
+};
+static constexpr int kMaxPropRows = 26;
+
 // Snapshot imutável entregue à UI (cópia sob lock).
 struct CameraSnapshot {
   Phase   phase = Phase::BOOT;
   bool    recording = false;
+  uint32_t recStartMs = 0;        // millis() do REC start (0 = parado)
+  bool    liveView = false;       // M6: rede está desenhando LV na tela
   String  status;                 // mensagem de erro/estado
   // Identificação (M1/M2)
   String  model = "--";
@@ -32,6 +42,9 @@ struct CameraSnapshot {
   String  shutter = "--";
   String  iris = "--";
   String  codec = "--";
+  // Browser de props (tecla `m`): todas as ext props do último poll.
+  PropRow props[kMaxPropRows];
+  uint8_t propCount = 0;
 };
 
 class AppState {

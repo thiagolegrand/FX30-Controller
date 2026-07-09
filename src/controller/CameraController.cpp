@@ -167,13 +167,37 @@ void CameraController::refreshStatus() {
   if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_WB_KELVIN)) {
     snprintf(buf, sizeof(buf), "%ldK", (long)p->current.i);
     wb = buf;
+    _lastWbK = uint16_t(p->current.i);   // base p/ WB_UP/WB_DOWN (set ±100)
   }
   if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_ISO_BASE)) {
     snprintf(buf, sizeof(buf), "%ld", (long)p->current.i);
     iso = buf;
   }
+  // Browser de props (tecla `m`): publica todas as props + flag de mudança
+  // comparando com o poll anterior (RE no aparelho, sem computador).
+  core::PropRow rows[core::kMaxPropRows];
+  uint8_t n = 0;
+  for (const auto& p : props) {
+    if (n >= core::kMaxPropRows) break;
+    rows[n].code  = p.code;
+    rows[n].value = uint32_t(p.current.i);
+    rows[n].changed = false;
+    for (uint8_t k = 0; k < _prevPropCount; ++k) {
+      if (_prevPropCode[k] == p.code) {
+        rows[n].changed = (_prevPropVal[k] != rows[n].value);
+        break;
+      }
+    }
+    _prevPropCode[n] = rows[n].code;
+    _prevPropVal[n]  = rows[n].value;
+    ++n;
+  }
+  _prevPropCount = n;
+
   _state.update([&](core::CameraSnapshot& s){
     s.iris = iris; s.shutter = sh; s.wb = wb; s.iso = iso;
+    s.propCount = n;
+    for (uint8_t k = 0; k < n; ++k) s.props[k] = rows[k];
   });
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
@@ -197,7 +221,11 @@ void CameraController::handle(Command cmd) {
       Serial.printf("[ctrl] REC %s via 0xD2C8: %s\n",
                     wasRec ? "STOP" : "START", ok ? "aceito" : "RECUSADO");
       bool rec = _cam.recording();
-      _state.update([&](core::CameraSnapshot& s){ s.recording = rec; });
+      uint32_t t0 = rec ? millis() : 0;
+      _state.update([&](core::CameraSnapshot& s){
+        s.recording = rec;
+        s.recStartMs = t0;          // cronômetro de REC na UI
+      });
       break;
     }
 
@@ -265,10 +293,93 @@ void CameraController::handle(Command cmd) {
       Serial.printf("[ctrl] modo RE (emissoes [props]/[E]): %s\n", _reMode ? "ON" : "OFF");
       break;
 
+    case Command::WB_UP:
+    case Command::WB_DOWN: {
+      // WB Kelvin NÃO está na lista de controls (0x9202) -> não é steppável via
+      // 0x9207. EXPERIMENTO: set ABSOLUTO via 0x9205, current±100 (range da
+      // câmera: 2500..9900 passo 100). Confirmar no display.
+      if (_lastWbK == 0) { Serial.println("[ctrl] WB: sem leitura ainda"); break; }
+      int wb = int(_lastWbK) + ((cmd == Command::WB_UP) ? 100 : -100);
+      if (wb < 2500) wb = 2500;
+      if (wb > 9900) wb = 9900;
+      bool ok = _cam.setExtProp(0xD20F, ptp::makeIntValue(ptp::DT_UINT16, wb));
+      Serial.printf("[ctrl] SET WB=%dK via 0x9205/0xD20F: %s\n", wb, ok ? "aceito" : "RECUSADO");
+      break;
+    }
+
+    case Command::LV_TOGGLE: {
+      _lvMode = !_lvMode;
+      _lvFails = 0;
+      _lvTriedAltHandle = false;
+      Serial.printf("[lv] Live View: %s\n", _lvMode ? "ON (experimental)" : "OFF");
+      bool lv = _lvMode;
+      _state.update([&](core::CameraSnapshot& s){ s.liveView = lv; });
+      break;
+    }
+
+    case Command::D200_UP:
+    case Command::D200_DOWN: {
+      // RE: 0xD200 é steppável (lista de controls) e função desconhecida —
+      // candidato nº 1 a ÂNGULO do shutter. Testar em modo ângulo, olhando o
+      // display. (Se mexer noutra coisa, anotar o que mudou!)
+      int8_t d = (cmd == Command::D200_UP) ? +1 : -1;
+      bool ok = _cam.stepExtProp(0xD200, d);
+      Serial.printf("[ctrl] STEP 0xD200 %+d (experimento): %s\n", d, ok ? "aceito" : "RECUSADO");
+      break;
+    }
+
     case Command::CONNECT:
     case Command::NONE:
     default:
       break;
+  }
+}
+
+void CameraController::lvTick() {
+  // M6 (experimental): GetObject no handle Sony de LV; procura o SOI JPEG
+  // (0xFFD8) no blob (há um preâmbulo proprietário) e desenha escalado.
+  ptpip::OpResult r = _cam.fetchLiveViewFrame(sony::SONY_LV_HANDLE);
+  if (!r.ok || r.data.empty()) {
+    ++_lvFails;
+    Serial.printf("[lv] frame falhou rc=0x%04X len=%u trunc=%d (falhas=%u)\n",
+                  r.responseCode, (unsigned)r.data.size(),
+                  int(r.dataTruncated), _lvFails);
+    // Uma vez, tenta o handle alternativo visto em modelos antigos.
+    if (!_lvTriedAltHandle) {
+      _lvTriedAltHandle = true;
+      ptpip::OpResult r2 = _cam.fetchLiveViewFrame(0xFFFFC001u);
+      Serial.printf("[lv] handle alt 0xFFFFC001: rc=0x%04X len=%u\n",
+                    r2.responseCode, (unsigned)r2.data.size());
+      if (r2.ok && !r2.data.empty()) { r = r2; _lvFails = 0; }
+    }
+    if (_lvFails >= 5) {
+      // Desiste sozinho: devolve a tela pra UI e loga o motivo p/ RE.
+      _lvMode = false;
+      _state.update([](core::CameraSnapshot& s){ s.liveView = false; });
+      Serial.println("[lv] 5 falhas seguidas — LV desativado (ver rc acima; talvez precise habilitar por prop).");
+      return;
+    }
+    if (!r.ok || r.data.empty()) return;
+  }
+  _lvFails = 0;
+
+  // Acha o início do JPEG (FFD8) nos primeiros 512 bytes (preâmbulo Sony).
+  size_t soi = 0; bool found = false;
+  size_t lim = r.data.size() < 512 ? r.data.size() : 512;
+  for (size_t i = 0; i + 1 < lim; ++i) {
+    if (r.data[i] == 0xFF && r.data[i + 1] == 0xD8) { soi = i; found = true; break; }
+  }
+  if (!found) {
+    Serial.printf("[lv] sem SOI JPEG no frame (len=%u) — hexdump inicial p/ RE:\n", (unsigned)r.data.size());
+    for (size_t i = 0; i < lim && i < 48; ++i) Serial.printf("%02X", r.data[i]);
+    Serial.println();
+    return;
+  }
+
+  if (_disp) {
+    // 640x480 (tamanho típico do LV Sony) * 0.375 = 240x180 -> clip em 135.
+    _disp->gfx().drawJpg(r.data.data() + soi, r.data.size() - soi,
+                         0, 0, 240, 135, 0, 0, 0.375f);
   }
 }
 
@@ -293,6 +404,18 @@ void CameraController::runLoop() {
         continue;
       }
       handle(cmd);
+    }
+
+    // M6: em modo LV, buscar/desenhar frames é a prioridade (e o próprio
+    // tráfego de LV serve de keep-alive). Fora do LV, poll de status normal.
+    if (_lvMode && _link.isConnected()) {
+      lvTick();
+      // Status/keep-alive mais espaçado durante o LV (a cada 5s).
+      if (millis() - _lastKeepAliveMs > 5000) {
+        _lastKeepAliveMs = millis();
+        refreshStatus();
+      }
+      continue;   // volta pro topo: LV manda no ritmo do laço
     }
 
     // Poll de status (M4) + keep-alive: a FX30 desassocia o cliente (~30s) se a

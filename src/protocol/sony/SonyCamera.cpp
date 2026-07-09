@@ -134,6 +134,14 @@ ptpip::OpResult SonyCamera::dumpAllProps() {
   return _link.transact(SDIO_GET_ALL_EXT_DEV_PROP, {}, {}, /*wantData=*/true);
 }
 
+ptpip::OpResult SonyCamera::fetchLiveViewFrame(uint32_t handle) {
+  // GetObject padrão no handle mágico de LV. Timeout curto (LV é fluxo) e teto
+  // de 100 KB por frame (ESP32-S3 FN8 sem PSRAM — frame maior é descartado
+  // limpo via dataTruncated, sem estourar o heap).
+  return _link.transact(OP_GET_OBJECT, { handle }, {}, /*wantData=*/true,
+                        /*timeoutMs=*/3000, /*maxDataLen=*/100 * 1024);
+}
+
 // ---- Parser do dump 0x9209 (formato Sony validado na FX30) ------------------
 ExtDeviceInfo parseExtDeviceInfo(const std::vector<uint8_t>& blob) {
   // Layout confirmado na FX30 (2026-07-09): u16 version + u32 n + n×u16 props

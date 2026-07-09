@@ -40,9 +40,15 @@ placeholders) continuam conectando.
 | `d` / `f` | Íris +1 / −1 passo | mecanismo idêntico; aguarda lente de íris eletrônica |
 | `x` | Autofoco (meio-clique 800 ms) | aceito no protocolo |
 | `s` | Still | aceito, **sem efeito em modo filme** |
+| `g` | **Live View** (experimental) | implementado; aguarda teste |
+| `m` | **Browser de props** (RE no aparelho; mudanças em destaque) | ✅ |
+| `w` / `q` | WB Kelvin +100 / −100 (experimento) | aguarda teste |
+| `y` / `t` | Step 0xD200 ± (experimento: ângulo?) | aguarda teste |
 | `h` | Dump de props (SD + serial) | ✅ |
 | `p` | Liga/desliga emissões de RE na serial | ✅ |
 | `` ` `` | Reconectar | ✅ |
+
+Teclas de ajuste (`b/n c/v d/f w/q y/t`) têm **auto-repeat** ao segurar.
 
 ---
 
