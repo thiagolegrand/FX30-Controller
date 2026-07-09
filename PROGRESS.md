@@ -16,7 +16,7 @@ _Última atualização: 2026-07-08 (v1.2 — conectividade)._
 | **M2** | Handshake Sony + dumper SD + `pcap_ptp_decode.py` + parser offline | 🟢 **handshake SDIO `[EX]` CONFIRMADO na FX30 real** (2026-07-08) | `[net] SDIO handshake: OK` + `DeviceInfo model='ILME-FX30' fw='6.00'` no HW |
 | M3 | REC/Shutter/AF | 🟢 **REC FUNCIONANDO na FX30** (tecla `a` → câmera grava): `0xD2C8` via 0x9207, payload u16 2/1. Codes anunciados pelo 0x9202 (D2C1=AF, D2C2=still — falta teste comportamental) | ✅ [CAP] comportamental 2026-07-09; docs/RE_FX30 §3 |
 | M4 | Leitura de status | 🟢 **FUNCIONANDO NO HW**: tela mostra Iris/Shutter/WB/ISO ao vivo (poll 0x9209 a cada 2 s). Codes ✅[CAP]: Iris `0x5007`, Shutter `0xD20D` (num<<16\|den; FFFFFFFF=OFF; ângulo→fração equiv.), WB-K `0xD20F`, ISO `0xD21E` (flex=real; Cine EI=base 800). **Fora do 0x9209**: EI, flag Cine EI, fps → próxima fronteira 0x9202 | validado pelo usuário na FX30; docs/RE_FX30 §4 |
-| M5 | Set de parâmetros | 🟢 **ISO ±passo FUNCIONANDO na FX30** (teclas `b`/`n`): `0x9207` + i8 ±1 no `0xD21E`. Absoluto via 0x9205 NÃO serve p/ ISO (clampa/AUTO). Falta replicar p/ shutter/iris (mesmo mecanismo) + menus | ✅ [CAP] comportamental 2026-07-09; docs/RE_FX30 §3 |
+| M5 | Set de parâmetros | 🟢 **ISO (`b`/`n`) e SHUTTER (`c`/`v`, modo speed) por passo FUNCIONANDO na FX30**: `0x9207` + i8 ±1. Íris (`d`/`f`) = mesmo mecanismo, aguarda lente de íris eletrônica. Shutter em ângulo não responde (outro caminho, 0xD200?). Absoluto 0x9205 não serve (clampa/AUTO) | ✅ [CAP] comportamental 2026-07-09; docs/RE_FX30 §3 |
 | M6 | Live View | ⬜ | — |
 | M7 | OTA + energia | ⬜ | — |
 

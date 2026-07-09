@@ -22,6 +22,10 @@ enum class Command : uint8_t {
   REFRESH_STATUS, // M4: poll de status
   ISO_UP,         // M5: ISO +1 passo (0xD21E via 0x9207, payload i8)
   ISO_DOWN,       // M5: ISO -1 passo
+  SHUTTER_UP,     // M5: shutter +1 passo (0xD20D)
+  SHUTTER_DOWN,   // M5: shutter -1 passo
+  IRIS_UP,        // M5: íris +1 passo (0x5007, fecha)
+  IRIS_DOWN,      // M5: íris -1 passo (abre)
 };
 
 class CommandQueue {

@@ -61,10 +61,15 @@ static void onKey(char c) {
               g_screen.toast("ISO +1");          break;
     case 'n': g_queue.post(core::Command::ISO_DOWN);
               g_screen.toast("ISO -1");          break;
-    case 'c': g_screen.toast("WB menu (M5)");    break;
-    case 'd': g_screen.toast("FPS menu (M5)");   break;
+    case 'c': g_queue.post(core::Command::SHUTTER_UP);
+              g_screen.toast("SHUTTER +1");      break;
+    case 'v': g_queue.post(core::Command::SHUTTER_DOWN);
+              g_screen.toast("SHUTTER -1");      break;
+    case 'd': g_queue.post(core::Command::IRIS_UP);
+              g_screen.toast("IRIS +1 (fecha)"); break;
+    case 'f': g_queue.post(core::Command::IRIS_DOWN);
+              g_screen.toast("IRIS -1 (abre)");  break;
     case 'e': g_screen.toast("MENU (M5)");       break;
-    case 'f': g_screen.toast("MEDIA/STATUS");    break;
     case 'g': g_screen.toast("Live View (M6)");  break;
     case 'h': g_queue.post(core::Command::DUMP_PROPS);
               g_screen.toast("dump props -> SD"); break;

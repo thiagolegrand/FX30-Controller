@@ -213,13 +213,25 @@ void CameraController::handle(Command cmd) {
       break;
 
     case Command::ISO_UP:
-    case Command::ISO_DOWN: {
-      // M5: ajuste por passo via 0x9207 (o absoluto via 0x9205 clampa no
-      // máx/AUTO na FX30 — ver docs/RE_FX30.md).
-      int8_t d = (cmd == Command::ISO_UP) ? +1 : -1;
-      bool ok = _cam.stepExtProp(0xD21E, d);
-      Serial.printf("[ctrl] STEP ISO %+d via 0x9207/0xD21E: %s\n",
-                    d, ok ? "aceito" : "RECUSADO");
+    case Command::ISO_DOWN:
+    case Command::SHUTTER_UP:
+    case Command::SHUTTER_DOWN:
+    case Command::IRIS_UP:
+    case Command::IRIS_DOWN: {
+      // M5: ajuste por passo via 0x9207 + i8 ±1 (o absoluto via 0x9205 clampa
+      // no máx/AUTO — ver docs/RE_FX30.md). Mesmo mecanismo p/ ISO/shutter/íris.
+      uint16_t code; const char* name; int8_t d;
+      switch (cmd) {
+        case Command::ISO_UP:       code = 0xD21E; name = "ISO";     d = +1; break;
+        case Command::ISO_DOWN:     code = 0xD21E; name = "ISO";     d = -1; break;
+        case Command::SHUTTER_UP:   code = 0xD20D; name = "SHUTTER"; d = +1; break;
+        case Command::SHUTTER_DOWN: code = 0xD20D; name = "SHUTTER"; d = -1; break;
+        case Command::IRIS_UP:      code = 0x5007; name = "IRIS";    d = +1; break;
+        default:                    code = 0x5007; name = "IRIS";    d = -1; break;
+      }
+      bool ok = _cam.stepExtProp(code, d);
+      Serial.printf("[ctrl] STEP %s %+d via 0x9207/0x%04X: %s\n",
+                    name, d, code, ok ? "aceito" : "RECUSADO");
       break;
     }
 

@@ -85,7 +85,9 @@ controls(16): D2C1 D2C2 D2C3 D2C4 D2C7 D2C8 D2C9  5007 5010 D200 D20D D21E  D2CD
 | Shutter (still) | `0x9207` | `0xD2C2` (Capture) | u16 LE: 2=down, 1=up | aceito no protocolo, **mas SEM efeito em modo filme** [CAP 2026-07-09]; testar em modo foto |
 | (desconhecidos) | `0x9207` | `D2C3 D2C4 D2C7 D2C9 D2CD D2CE D2CF D2D0` | ? | anunciados; mapear (foco passos? zoom?) |
 | **ISO ±1 passo** | `0x9207` | **`0xD21E`** | **i8: +1/-1** | ✅ **[CAP] comportamental — display muda 1 passo por comando** (2026-07-09) |
-| Iris/Shutter/EV/? por passo | `0x9207` | `5007 D20D 5010 D200` | i8 ±1 (mesmo mecanismo, presumido) | anunciados; falta teste |
+| **Shutter ±1 passo** | `0x9207` | **`0xD20D`** | i8: +1/-1 | ✅ **[CAP] em modo SPEED** (1 passo/comando; D20D acompanha, ex. 1/125=0x1007D). **Em modo ÂNGULO não altera** — ângulo deve ter outro caminho (0xD200?) |
+| Íris ±1 passo | `0x9207` | `0x5007` | i8: +1/-1 | mecanismo idêntico; **não testado** (lente do usuário tem diafragma fixo) |
+| EV/? por passo | `0x9207` | `5010 D200` | i8 ±1 (presumido) | anunciados; falta teste (D200 candidato a ângulo/EI) |
 | ~~Set absoluto de ISO~~ | `0x9205` | `0xD21E` | u32 | ❌ **NÃO funciona p/ ISO**: aceito (RSP_OK) mas a câmera clampa no máx (32000) ou cai em AUTO (0xFFFFFF). Os corpos novos ajustam POR PASSO via 0x9207 |
 
 ✅ `sony::SonyControlCode` já usa os codes reais (sem mais `0xFFFF`).
