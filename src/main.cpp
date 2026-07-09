@@ -65,6 +65,10 @@ static void onKey(char c) {
     case 'g': g_screen.toast("Live View (M6)");  break;
     case 'h': g_queue.post(core::Command::DUMP_PROPS);
               g_screen.toast("dump props -> SD"); break;
+    case 'x': g_queue.post(core::Command::AUTOFOCUS);
+              g_screen.toast("AF (0xD2C1)...");   break;
+    case 's': g_queue.post(core::Command::SHUTTER);
+              g_screen.toast("still (0xD2C2)...");break;
     case '`': g_queue.post(core::Command::CONNECT);
               g_screen.toast("reconectando...");  break;
     default: break;

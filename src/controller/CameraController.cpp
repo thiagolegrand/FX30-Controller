@@ -180,13 +180,21 @@ void CameraController::handle(Command cmd) {
       break;
     }
 
-    case Command::SHUTTER:
-      _cam.triggerShutter();
+    case Command::SHUTTER: {
+      bool ok = _cam.triggerShutter();
+      Serial.printf("[ctrl] STILL via 0xD2C2: %s\n", ok ? "aceito" : "RECUSADO");
       break;
+    }
 
-    case Command::AUTOFOCUS:
-      _cam.autofocus(true);
+    case Command::AUTOFOCUS: {
+      // Teste comportamental: segura o AF ~800ms e solta (meio-clique).
+      bool a = _cam.autofocus(true);
+      delay(800);
+      bool b = _cam.autofocus(false);
+      Serial.printf("[ctrl] AF via 0xD2C1: down=%s up=%s\n",
+                    a ? "aceito" : "RECUSADO", b ? "aceito" : "RECUSADO");
       break;
+    }
 
     case Command::DUMP_PROPS: {
       // RE (M4/M5): dump das props estendidas. Salva cru no SD (lossless) E

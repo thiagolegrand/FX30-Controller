@@ -81,8 +81,8 @@ controls(16): D2C1 D2C2 D2C3 D2C4 D2C7 D2C8 D2C9  5007 5010 D200 D20D D21E  D2CD
 | Ação | Opcode | Control code | Payload | Confirmação |
 |------|--------|--------------|---------|-------------|
 | **REC start/stop** | `0x9207` (ControlDeviceB) | **`0xD2C8`** (Movie) | u16 LE: 2=start, 1=stop | ✅ **[CAP] comportamental — câmera GRAVOU** (2026-07-09) |
-| AF meio-clique | `0x9207` | `0xD2C1` (AutoFocus) | u16 LE: 2=down, 1=up | anunciado + [EX]; falta teste |
-| Shutter (still) | `0x9207` | `0xD2C2` (Capture) | u16 LE: 2=down, 1=up | anunciado + [EX]; falta teste |
+| AF meio-clique | `0x9207` | `0xD2C1` (AutoFocus) | u16 LE: 2=down, 1=up | ✅ aceito no protocolo (down+up RSP_OK); efeito visível a confirmar |
+| Shutter (still) | `0x9207` | `0xD2C2` (Capture) | u16 LE: 2=down, 1=up | aceito no protocolo, **mas SEM efeito em modo filme** [CAP 2026-07-09]; testar em modo foto |
 | (desconhecidos) | `0x9207` | `D2C3 D2C4 D2C7 D2C9 D2CD D2CE D2CF D2D0` | ? | anunciados; mapear (foco passos? zoom?) |
 | **Set de iris/shutter/ISO** | `0x9205`? | `5007 5010 D200 D20D D21E` na lista de controls | valor tipado | anunciados como setáveis → M5 |
 
