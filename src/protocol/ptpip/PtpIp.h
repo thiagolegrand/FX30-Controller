@@ -47,6 +47,11 @@ public:
   void close();
   bool isConnected() const { return _cmd && _cmd->connected(); }
 
+  // Motivo da última falha de connect() (string estática, sem alocação). Ex.:
+  // "cmd:socket", "cmd:init-ack", "evt:socket". "" enquanto não houve falha.
+  // Framework-agnóstico: o caller (device) loga isto no Serial p/ diagnóstico.
+  const char* lastError() const { return _lastErr; }
+
   // Executa uma operação PTP no canal de comando.
   //  opcode  : código da operação (ex.: 0x1002 OpenSession, ou Sony 0x92xx)
   //  params  : parâmetros da operação (0..5)
@@ -75,6 +80,7 @@ private:
   uint32_t _connNumber    = 0;
   uint32_t _transactionId = 0;
   uint8_t  _cameraGuid[16] = {0};
+  const char* _lastErr    = "";  // motivo da última falha de connect()
 };
 
 } // namespace ptpip

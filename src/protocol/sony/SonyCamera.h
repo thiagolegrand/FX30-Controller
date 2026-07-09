@@ -65,7 +65,11 @@ public:
   // Sequência mínima de "ficar pronto".
   bool begin();                 // OpenSession + (tentativa de) 2º handshake
   bool openSession(uint32_t sessionId = 1);
-  bool sonyConnectHandshake();  // TODO(FX30): 2º handshake (ver .cpp)
+  bool sonyConnectHandshake();  // 2º handshake SDIO [EX] libgphoto2 (ver .cpp)
+
+  // true se o 2º handshake Sony completou (câmera liberou props/controle).
+  // Se false, seguimos "meio-conectados" (só GetDeviceInfo padrão funciona).
+  bool handshakeOk() const { return _handshakeOk; }
 
   // GetDeviceInfo padrão (funciona mesmo sem o 2º handshake) — smoke test.
   ptp::DeviceInfo getDeviceInfo();
@@ -96,7 +100,8 @@ private:
   bool controlDevice(uint16_t controlCode, const std::vector<uint8_t>& value);
 
   ptpip::PtpIp& _link;
-  bool _recording = false;
+  bool _recording   = false;
+  bool _handshakeOk = false;
 };
 
 } // namespace sony

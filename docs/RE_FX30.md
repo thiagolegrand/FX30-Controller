@@ -41,9 +41,22 @@ Dica: capture **também** com o firmware `SonyCamera::dumpAllProps` (tecla `h` /
 
 ## 2. 2º handshake Sony (a parte crítica)
 
-Transcreva, na ordem, os `OperationRequest` proprietários (`0x92xx`) logo após o
-`OpenSession` e antes do primeiro `GetDevicePropValue`. Para cada um: opcode,
-params, e se há data phase (host→device ou device→host) com o hexdump.
+**Estado (v1.2):** `sony::SonyCamera::sonyConnectHandshake()` **já implementa** a
+sequência `[EX]` do libgphoto2 (camlibs/ptp2, Sony):
+
+```
+SDIO_Connect(1,0,0)  [data-IN]
+SDIO_Connect(2,0,0)  [data-IN]
+SDIO_GetExtDeviceInfo(0x00C8)  [data-IN]
+SDIO_Connect(3,0,0)  [data-IN]
+```
+
+Isso é verde contra o mock (que exige a ordem). **Falta a captura `[CAP]` para
+confirmar na FX30**: os params exatos das fases e o conteúdo das data phases podem
+diferir por modelo. Transcreva abaixo, na ordem, os `OperationRequest` `0x92xx`
+que o app oficial envia logo após o `OpenSession` — opcode, params, e a data phase
+(direção + hexdump). Se bater com o esqueleto acima, marque ✅; senão, ajuste o
+`sonyConnectHandshake()`.
 
 | Ordem | Opcode | Nome (hipótese) | Params | Data phase (dir + hex) | Resp |
 |------:|--------|-----------------|--------|------------------------|------|
@@ -51,7 +64,7 @@ params, e se há data phase (host→device ou device→host) com o hexdump.
 | 2 | `0x____` | ? | | | |
 | 3 | `0x____` | ? | | | |
 
-→ Portar para `sony::SonyCamera::sonyConnectHandshake()`.
+→ Confirmar/ajustar `sony::SonyCamera::sonyConnectHandshake()`.
 
 ---
 

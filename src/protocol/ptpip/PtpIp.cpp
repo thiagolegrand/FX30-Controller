@@ -52,9 +52,15 @@ bool PtpIp::recvPacket(core::ITransport& t, uint32_t& typeOut,
 
 bool PtpIp::connect(const char* host, const uint8_t guid[16],
                     const char* hostName, uint16_t port, uint32_t timeoutMs) {
+  // Helper local: registra o estágio da falha, fecha e retorna false. O caller
+  // lê lastError() para saber EXATAMENTE onde a conexão morreu (diagnóstico).
+  auto fail = [this](const char* why) { _lastErr = why; close(); return false; };
+  _lastErr = "";
+
   // --- Canal de comando -----------------------------------------------------
   _cmd = _factory.create();
-  if (!_cmd || !_cmd->connect(host, port, timeoutMs)) { close(); return false; }
+  if (!_cmd) return fail("cmd:alloc");
+  if (!_cmd->connect(host, port, timeoutMs)) return fail("cmd:socket");
   _cmd->setNoDelay(true);
 
   // InitCommandRequest payload: GUID(16) + hostName(UTF-16LE, null-terminated)
@@ -64,11 +70,13 @@ bool PtpIp::connect(const char* host, const uint8_t guid[16],
   for (const char* s = hostName; *s; ++s) { p.push_back(uint8_t(*s)); p.push_back(0); }
   p.push_back(0); p.push_back(0);            // terminador UTF-16
   putU32(p, 0x00010000);                     // protocol version
-  if (!sendPacket(*_cmd, INIT_COMMAND_REQUEST, p)) { close(); return false; }
+  if (!sendPacket(*_cmd, INIT_COMMAND_REQUEST, p)) return fail("cmd:init-send");
 
   uint32_t type; std::vector<uint8_t> body;
-  if (!recvPacket(*_cmd, type, body, timeoutMs)) { close(); return false; }
-  if (type != INIT_COMMAND_ACK || body.size() < 20) { close(); return false; }
+  // Sem resposta = câmera não falou PTP-IP (auth ON cifra o canal, ou IP errado).
+  if (!recvPacket(*_cmd, type, body, timeoutMs)) return fail("cmd:init-ack-timeout");
+  if (type == INIT_FAIL)                       return fail("cmd:init-fail");
+  if (type != INIT_COMMAND_ACK || body.size() < 20) return fail("cmd:init-ack-bad");
 
   // InitCommandAck: connectionNumber(4) + cameraGUID(16) + cameraName(UTF-16)...
   _connNumber = getU32(body.data());
@@ -77,17 +85,17 @@ bool PtpIp::connect(const char* host, const uint8_t guid[16],
   // --- Canal de evento ------------------------------------------------------
   // InitEventRequest payload: connectionNumber(4)
   _evt = _factory.create();
-  if (!_evt || !_evt->connect(host, port, timeoutMs)) { close(); return false; }
+  if (!_evt) return fail("evt:alloc");
+  if (!_evt->connect(host, port, timeoutMs)) return fail("evt:socket");
   _evt->setNoDelay(true);
   {
     std::vector<uint8_t> ep; putU32(ep, _connNumber);
-    if (!sendPacket(*_evt, INIT_EVENT_REQUEST, ep)) { close(); return false; }
+    if (!sendPacket(*_evt, INIT_EVENT_REQUEST, ep)) return fail("evt:init-send");
     // Lemos o InitEventAck para confirmar o canal de evento; eventos assíncronos
     // subsequentes ficam para o loop de eventos (TODO M4).
     uint32_t et; std::vector<uint8_t> eb;
-    if (!recvPacket(*_evt, et, eb, timeoutMs) || et != INIT_EVENT_ACK) {
-      close(); return false;
-    }
+    if (!recvPacket(*_evt, et, eb, timeoutMs)) return fail("evt:init-ack-timeout");
+    if (et != INIT_EVENT_ACK)                  return fail("evt:init-ack-bad");
   }
 
   _transactionId = 0;

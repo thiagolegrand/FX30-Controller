@@ -17,34 +17,35 @@ bool SonyCamera::openSession(uint32_t sessionId) {
 
 bool SonyCamera::sonyConnectHandshake() {
   // -------------------------------------------------------------------------
-  // TODO(FX30) — 2º HANDSHAKE PROPRIETÁRIO (parte crítica do M2)
+  // 2º HANDSHAKE PROPRIETÁRIO SONY (SDIO connect) — parte crítica do M2.
   //
-  // Padrão observado em câmeras Sony (Alpha-Fairy / libgphoto2 #1219):
-  //   1) SDIO_CONNECT com 1..3 parâmetros de "fase" (ex.: 1, 2, 3), cada um
-  //      podendo carregar uma pequena data phase. A câmera responde e só então
-  //      libera propriedades/controle. Sem isso, a tela fica em "Conectando...".
-  //   2) SDIO_GET_EXT_DEVICE_INFO para obter a lista de props/controls suportados.
+  // Fonte: [EX] libgphoto2 camlibs/ptp2 (`camera_init` p/ Sony) e sequoia-ptpy.
+  // Sequência (cada SDIOConnect é uma operação data-IN / GETDATA):
+  //   1) SDIOConnect(1,0,0)              — fase 1
+  //   2) SDIOConnect(2,0,0)              — fase 2
+  //   3) SDIOGetExtDeviceInfo(0x00C8)    — versão 200; devolve props/controls
+  //   4) SDIOConnect(3,0,0)              — fase 3 (libera a sessão SDIO)
+  // Só após a fase 3 a câmera para de mostrar "Conectando..." e libera
+  // propriedades/controle.
   //
-  // AÇÃO: capture no Wireshark o app oficial (Monitor & Control / Imaging Edge
-  //       Remote) conectando à FX30 (Autent. Acesso = OFF) e replique a
-  //       sequência EXATA (parâmetros + data phases) aqui. Porte da tabela do
-  //       Alpha-Fairy o modelo mais próximo como ponto de partida.
-  //
-  // Esqueleto (parâmetros são PLACEHOLDERS — confirmar por captura):
-  //   _link.transact(SDIO_CONNECT, {1, 0, 0});
-  //   _link.transact(SDIO_CONNECT, {2, 0, 0});
-  //   _link.transact(SDIO_GET_EXT_DEVICE_INFO, {0xC8 /*version?*/}, {}, true);
-  //   _link.transact(SDIO_CONNECT, {3, 0, 0});
+  // OBS(FX30): os OPCODES (0x9201/0x9202) e a ORDEM vêm do open-source [EX];
+  // a confirmação NA FX30 (params exatos + data phases) depende de captura
+  // Wireshark [CAP] — ver docs/RE_FX30.md §2. Se algum passo falhar aqui, o
+  // begin() segue "meio-conectado" (GetDeviceInfo padrão ainda funciona).
   // -------------------------------------------------------------------------
-  (void)_link;
-  return false; // false até ser implementado com dados reais da FX30.
+  if (!_link.transact(SDIO_CONNECT, {1, 0, 0}, {}, /*wantData=*/true).ok) return false;
+  if (!_link.transact(SDIO_CONNECT, {2, 0, 0}, {}, /*wantData=*/true).ok) return false;
+  if (!_link.transact(SDIO_GET_EXT_DEVICE_INFO, {0x00C8}, {}, /*wantData=*/true).ok) return false;
+  if (!_link.transact(SDIO_CONNECT, {3, 0, 0}, {}, /*wantData=*/true).ok) return false;
+  return true;
 }
 
 bool SonyCamera::begin() {
   if (!openSession(1)) return false;
-  // Enquanto o handshake não estiver validado, seguimos "meio-conectados":
-  // GetDeviceInfo padrão já costuma funcionar e é ótimo p/ smoke test.
-  sonyConnectHandshake(); // no-op até M2
+  // Handshake SDIO [EX]: se completar, câmera libera props/controle. Se falhar,
+  // seguimos "meio-conectados" — GetDeviceInfo padrão ainda serve de smoke test
+  // e handshakeOk()==false sinaliza que falta captura/ajuste na FX30.
+  _handshakeOk = sonyConnectHandshake();
   return true;
 }
 

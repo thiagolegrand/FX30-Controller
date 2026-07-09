@@ -35,7 +35,8 @@ static void test_connect_and_device_info() {
 
   if (connected) {
     sony::SonyCamera camc(link);
-    CHECK(camc.begin());  // OpenSession OK (2º handshake = no-op até FX30)
+    CHECK(camc.begin());        // OpenSession + 2º handshake SDIO
+    CHECK(camc.handshakeOk());  // sequência SDIO 1->2->extinfo->3 aceita pelo mock
 
     ptp::DeviceInfo di = camc.getDeviceInfo();
     CHECK(di.valid);
@@ -64,9 +65,40 @@ static void test_connect_failure_bad_port() {
   bool ok = link.connect("127.0.0.1", guid, "NativeTest", 1, /*timeoutMs=*/500);
   CHECK(!ok);
   CHECK(!link.isConnected());
+  // lastError() deve apontar o estágio exato (socket do canal de comando) —
+  // é o que o firmware loga no Serial para diagnosticar "cmd socket error".
+  CHECK_EQ_STR(link.lastError(), "cmd:socket");
+}
+
+static void test_sony_handshake() {
+  TEST_GROUP("integration/sony_handshake");
+
+  MockCamera cam;
+  CHECK(cam.start());
+  if (cam.port() == 0) return;
+
+  PosixTcpTransportFactory factory;
+  ptpip::PtpIp link(factory);
+  uint8_t guid[16] = {0};
+  CHECK(link.connect("127.0.0.1", guid, "NativeTest", cam.port()));
+
+  // Negativo: enviar a fase 3 fora de ordem deve ser rejeitado pela câmera
+  // (mock devolve DEVICE_BUSY). Prova que a ordem importa — dá sentido ao
+  // handshakeOk() do caminho positivo.
+  auto outOfOrder = link.transact(sony::SDIO_CONNECT, {3, 0, 0}, {}, /*wantData=*/true);
+  CHECK(!outOfOrder.ok);
+
+  // Positivo: begin() emite a sequência SDIO na ordem correta → handshake OK.
+  sony::SonyCamera camc(link);
+  CHECK(camc.begin());
+  CHECK(camc.handshakeOk());
+
+  link.close();
+  cam.stop();
 }
 
 void run_integration_tests() {
   test_connect_and_device_info();
   test_connect_failure_bad_port();
+  test_sony_handshake();
 }

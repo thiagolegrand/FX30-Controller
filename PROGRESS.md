@@ -3,7 +3,7 @@
 Documento vivo: **feito / decisões de design / lista de `TODO(FX30)`**.
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 
-_Última atualização: 2026-07-03._
+_Última atualização: 2026-07-08 (v1.2 — conectividade)._
 
 ---
 
@@ -13,7 +13,7 @@ _Última atualização: 2026-07-03._
 |---|-----------|--------|-------------|
 | **M0** | HAL + esqueleto na árvore modular | 🟡 escrito, **não compilado** aqui | Falta `pio run -e cardputer-adv` (sem toolchain ESP neste ambiente) |
 | **M1** | Conexão PTP-IP (handshake, session, DeviceInfo) | 🟢 **verde contra o mock** | `make test` / `pio test -e native` |
-| **M2** | Handshake Sony + dumper SD + `pcap_ptp_decode.py` + parser offline | 🟡 ferramentas prontas; **valores = TODO(FX30)** | decoders verdes; handshake real aguarda captura |
+| **M2** | Handshake Sony + dumper SD + `pcap_ptp_decode.py` + parser offline | 🟡 **handshake SDIO implementado `[EX]`** (verde vs mock); dumper/decoders prontos | mecanismo verde; **params/data-phases exatos na FX30 aguardam captura `[CAP]`** |
 | M3 | REC/Shutter/AF | ⬜ control codes `TODO(FX30)` | — |
 | M4 | Leitura de status | 🟡 **mecanismo verde** (get desc/value); falta mapear property codes FX30 | `make test` (contra mock) |
 | M5 | Set de parâmetros | 🟡 **mecanismo verde** (set + reflexão); menus ainda stub | `make test` (contra mock) |
@@ -29,7 +29,7 @@ Legenda: 🟢 pronto/verde · 🟡 parcial · ⬜ não iniciado.
 Rodado com `make test` (clang++ 17, sem PlatformIO):
 
 ```
-[ PASS ]  86 checks, 0 failures
+[ PASS ]  93 checks, 0 failures
 ```
 
 Cobre:
@@ -42,6 +42,11 @@ Cobre:
   `dumpAllProps`. Também testa falha de conexão limpa.
 - **M4/M5 mecanismo** — `getPropDesc` / `getPropValue` / `setPropValue` (PTP padrão 0x1014/0x1015/0x1016)
   contra o mock, incluindo **reflexão Set → Get**. (Quais property codes = FX30 permanece TODO(FX30).)
+- **v1.2 conectividade** — 2º handshake SDIO Sony (`sonyConnectHandshake`, sequência
+  `[EX]` libgphoto2 `1→2→ExtDeviceInfo→3`) verde contra o mock, que agora modela as
+  fases **com ordem obrigatória** (fase fora de ordem → `DEVICE_BUSY`). `PtpIp::lastError()`
+  reporta o estágio exato de falha (`cmd:socket`, `cmd:init-ack-timeout`, …). `begin()` é
+  resiliente: se o handshake falhar, segue meio-conectado e expõe `handshakeOk()`.
 
 Rodado com `python3`:
 - `tools/pcap_ptp_decode.py --selftest` → **PASS**; `--make-sample` + decode → transcript PTP-IP completo.
@@ -58,6 +63,11 @@ Rodado com `python3`:
 - **`pio test -e native`**: idem (sem PlatformIO). O equivalente **é** `make test`,
   que compila os MESMOS arquivos portáveis + testes com clang++. O env `native` do
   `platformio.ini` está configurado para quando você tiver o PIO.
+- **Diagnóstico de conexão v1.2** (`controller/CameraController.cpp`, `main.cpp`):
+  logs `[net]` no Serial (115200), validação de gateway `0.0.0.0` e retry no socket de
+  comando. É camada Arduino → **só compila/roda na sua máquina**. Fluxo de teste:
+  `pio run -e cardputer-adv -t upload`, abrir o monitor serial e tentar conectar; colar
+  aqui as linhas `[net]` (é o que mostra o "cmd socket error" com estágio + motivo).
 
 ---
 
@@ -89,7 +99,7 @@ Rodado com `python3`:
 
 | Onde | O quê | Fonte atual |
 |------|-------|-------------|
-| `sony/SonyCamera.cpp::sonyConnectHandshake` | **2º handshake** (sequência exata de `SDIO_CONNECT` + params + data phases) | Alpha-Fairy (table-driven) / libgphoto2 #1219 |
+| `sony/SonyCamera.cpp::sonyConnectHandshake` | ✅ implementado `[EX]` (`1→2→ExtDeviceInfo→3`); **confirmar params/data-phases exatos na FX30** | libgphoto2 camlibs/ptp2 (Sony) — `[CAP]` pendente |
 | `sony/SonyCamera.h::SonyOp` | Confirmar opcodes `0x92xx` na FX30 | Relatório Apêndice A (sequoia-ptpy/libgphoto2) |
 | `sony/SonyCamera.h::SonyControlCode` | Control codes REC/Shutter/AF (hoje `0xFFFF`) | **sem fonte — só captura** |
 | `sony/SonyCamera.cpp::recStart/recStop/triggerShutter/autofocus` | Payload on/off por control | Alpha-Fairy (padrão on/off por byte) |

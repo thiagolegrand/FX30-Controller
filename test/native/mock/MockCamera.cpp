@@ -162,6 +162,12 @@ void MockCamera::serveCommandChannel(int fd) {
   // Store de props por conexão: permite round-trip Set -> Get nos testes.
   std::map<uint16_t, std::vector<uint8_t>> propStore;
 
+  // Estado do 2º handshake SDIO Sony (modela a sequência de fases [EX]).
+  // Exige ordem 1 -> 2 -> ExtDeviceInfo -> 3; fora de ordem = RSP_DEVICE_BUSY,
+  // dando "dentes" ao teste do handshake do cliente.
+  int  sdioPhase   = 0;
+  bool gotExtInfo  = false;
+
   // Loop de operações no canal de comando.
   for (;;) {
     uint32_t type; std::vector<uint8_t> body;
@@ -217,6 +223,28 @@ void MockCamera::serveCommandChannel(int fd) {
         propStore[p0] = outData;           // reflete no próximo Get
         sendResponse(fd, RSP_OK, tid);
         break;
+
+      case sony::SDIO_CONNECT: {
+        // p0 = fase (1,2,3). data-IN: devolve um pequeno blob sintético + OK.
+        bool inOrder = (p0 == 1 && sdioPhase == 0) ||
+                       (p0 == 2 && sdioPhase == 1) ||
+                       (p0 == 3 && sdioPhase == 2 && gotExtInfo);
+        if (!inOrder) { sendResponse(fd, RSP_DEVICE_BUSY, tid); break; }
+        sdioPhase = int(p0);
+        std::vector<uint8_t> blob = { 0xC8, 0x00, 0x00, 0x00 };  // sintético
+        if (!sendDataPhase(fd, tid, blob)) return;
+        sendResponse(fd, RSP_OK, tid);
+        break;
+      }
+
+      case sony::SDIO_GET_EXT_DEVICE_INFO: {
+        if (sdioPhase < 2) { sendResponse(fd, RSP_DEVICE_BUSY, tid); break; }
+        gotExtInfo = true;
+        std::vector<uint8_t> info = { 0x01, 0x00, 0x00, 0x00 };  // sintético
+        if (!sendDataPhase(fd, tid, info)) return;
+        sendResponse(fd, RSP_OK, tid);
+        break;
+      }
 
       case sony::SDIO_GET_ALL_EXT_DEV_PROP:
         if (!sendDataPhase(fd, tid, allExtPropsFixture())) return;

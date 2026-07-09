@@ -1,8 +1,14 @@
 // =============================================================================
 //  CameraController.cpp — máquina de estados + laço de comandos (task de rede).
+//
+//  DIAGNÓSTICO (v1.2): todo o caminho de conexão loga no Serial (prefixo [net]).
+//  Abra o monitor serial a 115200 e tente conectar — cada linha diz o estágio e,
+//  em falha, o motivo exato via PtpIp::lastError() (ex.: "cmd:socket",
+//  "cmd:init-ack-timeout"). É o artefato para depurar problemas de conectividade.
 // =============================================================================
 #include "controller/CameraController.h"
 #include "protocol/ptp/Ptp.h"
+#include <string.h>
 
 namespace controller {
 
@@ -10,30 +16,76 @@ using core::Phase;
 using core::Command;
 
 bool CameraController::connectFlow() {
+  // ---- 1) Wi-Fi (câmera = AP Wi-Fi Direct) ---------------------------------
   _state.update([](core::CameraSnapshot& s){ s.phase = Phase::WIFI; s.status = "Wi-Fi..."; });
+  Serial.printf("[net] Wi-Fi join SSID='%s' ...\n", _ssid.c_str());
   if (!_wifi.join(_ssid.c_str(), _pass.c_str())) {
+    Serial.println("[net] FALHA Wi-Fi: SSID/senha errados, ou câmera não está em PC Remote/Wi-Fi Direct.");
     _state.update([](core::CameraSnapshot& s){ s.phase = Phase::ERROR; s.status = "Falha no Wi-Fi join"; });
     return false;
   }
+  IPAddress local = _wifi.localIP();
+  IPAddress cam   = _wifi.cameraIP();   // no Wi-Fi Direct, gateway = câmera
+  Serial.printf("[net] Wi-Fi OK  rssi=%d dBm  local=%s  camera(gw)=%s\n",
+                _wifi.rssi(), local.toString().c_str(), cam.toString().c_str());
 
-  _state.update([](core::CameraSnapshot& s){ s.phase = Phase::CONNECT; s.status = "PTP-IP..."; });
-  // toString() vive até o fim da expressão -> ponteiro válido durante connect().
-  if (!_link.connect(_wifi.cameraIP().toString().c_str(), _guid, _hostName.c_str())) {
-    _state.update([](core::CameraSnapshot& s){ s.phase = Phase::ERROR; s.status = "Falha PTP-IP (auth ON?)"; });
+  // ---- 2) Sanidade do IP da câmera -----------------------------------------
+  // Se o gateway veio 0.0.0.0, o DHCP não entregou rota: o socket na 15740
+  // falharia como "cmd:socket" sem causa aparente. Diagnostica direto.
+  if (uint32_t(cam) == 0) {
+    Serial.println("[net] FALHA: IP da câmera = 0.0.0.0 (DHCP não deu gateway). Reassocie o Wi-Fi.");
+    _state.update([](core::CameraSnapshot& s){ s.phase = Phase::ERROR; s.status = "Sem IP da camera"; });
     return false;
   }
 
+  // ---- 3) Handshake PTP-IP (com retry só no socket) ------------------------
+  // A câmera pode levar ~1 s para subir o listener 15740 após associar. Um
+  // "cmd:socket" transitório merece retry; já "cmd:init-ack-timeout" (típico de
+  // Autent. Acesso = ON, canal cifrado) NÃO melhora repetindo — falha na hora.
+  _state.update([](core::CameraSnapshot& s){ s.phase = Phase::CONNECT; s.status = "PTP-IP..."; });
+  const int kAttempts = 4;
+  bool linked = false;
+  for (int i = 1; i <= kAttempts; ++i) {
+    // toString() vive até o fim da expressão -> ponteiro válido durante connect().
+    linked = _link.connect(cam.toString().c_str(), _guid, _hostName.c_str());
+    if (linked) break;
+    const char* err = _link.lastError();
+    Serial.printf("[net] PTP-IP tentativa %d/%d falhou em %s:15740 (lastError=%s)\n",
+                  i, kAttempts, cam.toString().c_str(), err);
+    if (strcmp(err, "cmd:socket") != 0) break;  // não-transitório: não insista
+    delay(400);
+  }
+  if (!linked) {
+    const char* err = _link.lastError();
+    if (strncmp(err, "cmd:init-ack", 12) == 0)
+      Serial.println("[net] DICA: canal aberto mas sem InitCommandAck → provável Autent. Acesso = ON. Desligue em Rede→Opções.");
+    _state.update([this](core::CameraSnapshot& s){
+      s.phase = Phase::ERROR;
+      s.status = String("Falha PTP-IP: ") + _link.lastError();
+    });
+    return false;
+  }
+  Serial.printf("[net] PTP-IP OK  connNumber=%u\n", (unsigned)_link.connectionNumber());
+
+  // ---- 4) OpenSession + 2º handshake Sony (SDIO) ---------------------------
   if (!_cam.begin()) {
+    Serial.println("[net] FALHA: OpenSession recusada.");
     _state.update([](core::CameraSnapshot& s){ s.phase = Phase::ERROR; s.status = "OpenSession falhou"; });
     return false;
   }
+  const bool hs = _cam.handshakeOk();
+  Serial.printf("[net] SDIO handshake: %s\n",
+                hs ? "OK — câmera liberou props/controle"
+                   : "FALHOU — meio-conectado (só DeviceInfo). Falta confirmar sequência/params na FX30 (captura).");
 
-  // Smoke test: GetDeviceInfo padrão (funciona mesmo sem o 2º handshake).
+  // ---- 5) Smoke test: GetDeviceInfo padrão (vale mesmo sem o 2º handshake) --
   ptp::DeviceInfo info = _cam.getDeviceInfo();
   uint32_t conn = _link.connectionNumber();
+  Serial.printf("[net] DeviceInfo valid=%d  model='%s'  fw='%s'\n",
+                int(info.valid), info.model.c_str(), info.deviceVersion.c_str());
   _state.update([&](core::CameraSnapshot& s){
     s.phase = Phase::READY;
-    s.status = "";
+    s.status = hs ? "" : "meio-conectado";
     s.connectionNumber = conn;
     if (info.valid) {
       s.model = String(info.model.c_str());
