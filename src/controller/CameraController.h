@@ -44,6 +44,7 @@ private:
   bool connectFlow();
   void handle(core::Command cmd);
   void dumpPropsToSerial();   // RE (M4/M5): blob 0x9209 em hex na serial
+  void dumpBlobToSerial(const char* tag, const std::vector<uint8_t>& data);
   void refreshStatus();       // M4: lê props 0x9209 -> AppState (ISO/SH/Iris/WB)
 
   core::AppState&       _state;
@@ -59,6 +60,7 @@ private:
   String   _hostName = "Cardputer-FX30";
   uint8_t  _guid[16] = {0};
   uint32_t _lastKeepAliveMs = 0;   // último keep-alive PTP-IP (evita deauth ~30s)
+  uint32_t _lastExtInfoMs = 0;     // última emissão do blob 0x9202 (RE temporária)
 };
 
 } // namespace controller

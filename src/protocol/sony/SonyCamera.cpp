@@ -35,7 +35,9 @@ bool SonyCamera::sonyConnectHandshake() {
   // -------------------------------------------------------------------------
   if (!_link.transact(SDIO_CONNECT, {1, 0, 0}, {}, /*wantData=*/true).ok) return false;
   if (!_link.transact(SDIO_CONNECT, {2, 0, 0}, {}, /*wantData=*/true).ok) return false;
-  if (!_link.transact(SDIO_GET_EXT_DEVICE_INFO, {0x00C8}, {}, /*wantData=*/true).ok) return false;
+  ptpip::OpResult ext = _link.transact(SDIO_GET_EXT_DEVICE_INFO, {0x00C8}, {}, /*wantData=*/true);
+  if (!ext.ok) return false;
+  _extDeviceInfo = ext.data;  // lista de props/controls suportados (RE: 0x9202)
   if (!_link.transact(SDIO_CONNECT, {3, 0, 0}, {}, /*wantData=*/true).ok) return false;
   return true;
 }
@@ -86,31 +88,31 @@ bool SonyCamera::controlDevice(uint16_t controlCode, const std::vector<uint8_t>&
   return r.ok;
 }
 
+// Payload de controle Sony: u16 LE — 2 = press/down, 1 = release/up
+// (fonte: libgphoto2 setcontroldevicevalueb / Alpha-Fairy [EX]).
+static std::vector<uint8_t> ctrlU16(uint16_t v) {
+  return { uint8_t(v & 0xFF), uint8_t(v >> 8) };
+}
+
 bool SonyCamera::recStart() {
-  // TODO(FX30): confirmar controlCode + payload (Alpha-Fairy usa on/off por byte).
-  std::vector<uint8_t> on = { 0x02 };  // placeholder (down)
-  if (controlDevice(CTRL_MOVIE_REC, on)) { _recording = true; return true; }
+  if (controlDevice(CTRL_MOVIE_REC, ctrlU16(2))) { _recording = true; return true; }
   return false;
 }
 
 bool SonyCamera::recStop() {
-  std::vector<uint8_t> off = { 0x01 }; // placeholder (up)
-  if (controlDevice(CTRL_MOVIE_REC, off)) { _recording = false; return true; }
+  if (controlDevice(CTRL_MOVIE_REC, ctrlU16(1))) { _recording = false; return true; }
   return false;
 }
 
 bool SonyCamera::triggerShutter() {
-  std::vector<uint8_t> down = { 0x02 };
-  std::vector<uint8_t> up   = { 0x01 };
-  bool a = controlDevice(CTRL_SHUTTER_FULL, down);
+  bool a = controlDevice(CTRL_SHUTTER_FULL, ctrlU16(2));
   core::platform_delay(60);
-  bool b = controlDevice(CTRL_SHUTTER_FULL, up);
+  bool b = controlDevice(CTRL_SHUTTER_FULL, ctrlU16(1));
   return a && b;
 }
 
 bool SonyCamera::autofocus(bool on) {
-  std::vector<uint8_t> v = { uint8_t(on ? 0x02 : 0x01) };
-  return controlDevice(CTRL_SHUTTER_HALF, v);
+  return controlDevice(CTRL_SHUTTER_HALF, ctrlU16(on ? 2 : 1));
 }
 
 ptpip::OpResult SonyCamera::dumpAllProps() {

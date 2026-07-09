@@ -96,26 +96,30 @@ bool CameraController::connectFlow() {
   return true;
 }
 
-void CameraController::dumpPropsToSerial() {
-  // RE (M4/M5): blob cru das props estendidas (Sony 0x9209) em hex, emoldurado,
-  // p/ capturar com `cat` e decodificar com tools/parse_prop_dump.py.
-  ptpip::OpResult dump = _cam.dumpAllProps();
-  // Cada linha é marcada com seu OFFSET: "[D]<off>:<hex16>". Como o dump repete,
-  // o parser remonta o blob juntando as linhas boas de vários dumps (tolerante a
-  // descarte de TX do CDC). len= permite validar o total.
-  Serial.printf("[dump] BEGIN op=0x9209 ok=%d rc=0x%04X len=%u\n",
-                int(dump.ok), dump.responseCode, (unsigned)dump.data.size());
+void CameraController::dumpBlobToSerial(const char* tag,
+                                        const std::vector<uint8_t>& data) {
+  // RE: blob cru em hex na serial, linhas marcadas com OFFSET ("[X]<off>:<hex16>").
+  // Emitido repetidamente, o parser offline remonta juntando as linhas boas de
+  // várias emissões (tolerante a descarte de TX do CDC). len= valida o total.
+  Serial.printf("[dump %s] BEGIN len=%u\n", tag, (unsigned)data.size());
   Serial.flush();
-  for (size_t i = 0; i < dump.data.size(); i += 16) {
-    Serial.printf("[D]%04u:", (unsigned)i);
-    for (size_t j = i; j < i + 16 && j < dump.data.size(); ++j)
-      Serial.printf("%02X", dump.data[j]);
+  for (size_t i = 0; i < data.size(); i += 16) {
+    Serial.printf("[%s]%04u:", tag, (unsigned)i);
+    for (size_t j = i; j < i + 16 && j < data.size(); ++j)
+      Serial.printf("%02X", data[j]);
     Serial.print('\n');
     Serial.flush();
     delay(3);
   }
-  Serial.println("[dump] END");
+  Serial.printf("[dump %s] END\n", tag);
   Serial.flush();
+}
+
+void CameraController::dumpPropsToSerial() {
+  // RE (M4/M5): props estendidas (0x9209) — tecla `h` (também salva no SD).
+  ptpip::OpResult dump = _cam.dumpAllProps();
+  Serial.printf("[dump] op=0x9209 ok=%d rc=0x%04X\n", int(dump.ok), dump.responseCode);
+  dumpBlobToSerial("D", dump.data);
 }
 
 void CameraController::refreshStatus() {
@@ -166,11 +170,15 @@ void CameraController::refreshStatus() {
 
 void CameraController::handle(Command cmd) {
   switch (cmd) {
-    case Command::REC_TOGGLE:
-      if (_cam.recording()) _cam.recStop(); else _cam.recStart();
-      { bool rec = _cam.recording();
-        _state.update([&](core::CameraSnapshot& s){ s.recording = rec; }); }
+    case Command::REC_TOGGLE: {
+      bool wasRec = _cam.recording();
+      bool ok = wasRec ? _cam.recStop() : _cam.recStart();
+      Serial.printf("[ctrl] REC %s via 0xD2C8: %s\n",
+                    wasRec ? "STOP" : "START", ok ? "aceito" : "RECUSADO");
+      bool rec = _cam.recording();
+      _state.update([&](core::CameraSnapshot& s){ s.recording = rec; });
       break;
+    }
 
     case Command::SHUTTER:
       _cam.triggerShutter();
@@ -232,6 +240,14 @@ void CameraController::runLoop() {
     if (_link.isConnected() && millis() - _lastKeepAliveMs > 2000) {
       _lastKeepAliveMs = millis();
       refreshStatus();
+    }
+
+    // RE (0x9202): emite o ExtDeviceInfo capturado no handshake a cada 10s p/
+    // remontagem offline (ferramenta temporária — remover ao decodificar).
+    if (_link.isConnected() && !_cam.extDeviceInfo().empty() &&
+        millis() - _lastExtInfoMs > 10000) {
+      _lastExtInfoMs = millis();
+      dumpBlobToSerial("E", _cam.extDeviceInfo());
     }
 
     if (!_link.isConnected()) {

@@ -50,12 +50,16 @@ enum SonyOp : uint16_t {
 };
 
 // ---- Control codes p/ SDIO_CONTROL_DEVICE ----------------------------------
-// NÃO padronizados: descobrir por captura. Placeholders óbvios (0xFFFF).
+// Fonte: ANUNCIADOS pela FX30 real via SDIO_GetExtDeviceInfo 0x9202 (captura
+// 2026-07-09, fw 6.00: controls = D2C1 D2C2 D2C3 D2C4 D2C7 D2C8 D2C9 5007 5010
+// D200 D20D D21E D2CD D2CE D2CF D2D0) + nomes do libgphoto2 [EX]. Payload
+// on/off = u16 LE (2=press/down, 1=release/up), padrão Alpha-Fairy/libgphoto2.
+// Confirmação final [CAP] = teste comportamental (REC de fato grava).
 enum SonyControlCode : uint16_t {
-  CTRL_MOVIE_REC    = 0xFFFF, // TODO(FX30): código real de REC start/stop
-  CTRL_SHUTTER_HALF = 0xFFFF, // TODO(FX30): AF (meio-clique)
-  CTRL_SHUTTER_FULL = 0xFFFF, // TODO(FX30): disparo (still)
-  CTRL_AF_TOGGLE    = 0xFFFF, // TODO(FX30): AF on/off
+  CTRL_MOVIE_REC    = 0xD2C8, // Movie REC toggle (libgphoto2 PTP_DPC_SONY_Movie)
+  CTRL_SHUTTER_HALF = 0xD2C1, // AutoFocus (meio-clique)
+  CTRL_SHUTTER_FULL = 0xD2C2, // Capture (disparo still)
+  CTRL_AF_TOGGLE    = 0xD2C1, // idem meio-clique
 };
 
 // ---- Property codes FX30 confirmados (dump 0x9209 + diff no HW real) --------
@@ -96,6 +100,10 @@ public:
   // Se false, seguimos "meio-conectados" (só GetDeviceInfo padrão funciona).
   bool handshakeOk() const { return _handshakeOk; }
 
+  // Resposta crua do SDIO_GetExtDeviceInfo (0x9202) capturada no handshake:
+  // lista de props/controls suportados. Formato Sony = TODO(FX30) (RE).
+  const std::vector<uint8_t>& extDeviceInfo() const { return _extDeviceInfo; }
+
   // GetDeviceInfo padrão (funciona mesmo sem o 2º handshake) — smoke test.
   ptp::DeviceInfo getDeviceInfo();
 
@@ -127,6 +135,7 @@ private:
   ptpip::PtpIp& _link;
   bool _recording   = false;
   bool _handshakeOk = false;
+  std::vector<uint8_t> _extDeviceInfo;  // blob cru do 0x9202 (ver getter)
 };
 
 } // namespace sony

@@ -92,6 +92,8 @@ static void test_sony_handshake() {
   sony::SonyCamera camc(link);
   CHECK(camc.begin());
   CHECK(camc.handshakeOk());
+  // O blob do 0x9202 (ExtDeviceInfo) deve ser retido para inspeção (RE).
+  CHECK_EQ_INT(camc.extDeviceInfo().size(), 4);   // fixture sintético do mock
 
   link.close();
   cam.stop();

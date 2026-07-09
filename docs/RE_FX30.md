@@ -70,14 +70,23 @@ que o app oficial envia logo após o `OpenSession` — opcode, params, e a data 
 
 ## 3. Control codes (SDIO_ControlDevice) — REC / Shutter / AF
 
-| Ação | Opcode ControlDevice | Control code | Payload (on/off) | Fonte |
-|------|----------------------|--------------|------------------|-------|
-| REC start/stop | `0x____` | `0x____` | `TODO(FX30)` | `[CAP]` |
-| Shutter (still) | `0x____` | `0x____` | | `[CAP]` |
-| AF meio-clique | `0x____` | `0x____` | | `[CAP]` |
-| Foco (passos 1/3/7) | `0x____` | `0x____` | `2×int16?` | `[EX]` Alpha-Fairy + `[CAP]` |
+**Fonte:** a FX30 **anuncia** seus controls no `SDIO_GetExtDeviceInfo (0x9202)` — capturado
+e decodificado em 2026-07-09 (fw 6.00, blob 92 B, layout libgphoto2: `u16 version(0xC8)` +
+`u32 n + n×u16 props` + `u32 n + n×u16 controls`):
 
-→ Substituir os `0xFFFF` em `sony::SonyControlCode`.
+```
+controls(16): D2C1 D2C2 D2C3 D2C4 D2C7 D2C8 D2C9  5007 5010 D200 D20D D21E  D2CD D2CE D2CF D2D0
+```
+
+| Ação | Opcode | Control code | Payload | Confirmação |
+|------|--------|--------------|---------|-------------|
+| **REC start/stop** | `0x9207` (ControlDeviceB) | **`0xD2C8`** (Movie) | u16 LE: 2=start, 1=stop | ✅ **[CAP] comportamental — câmera GRAVOU** (2026-07-09) |
+| AF meio-clique | `0x9207` | `0xD2C1` (AutoFocus) | u16 LE: 2=down, 1=up | anunciado + [EX]; falta teste |
+| Shutter (still) | `0x9207` | `0xD2C2` (Capture) | u16 LE: 2=down, 1=up | anunciado + [EX]; falta teste |
+| (desconhecidos) | `0x9207` | `D2C3 D2C4 D2C7 D2C9 D2CD D2CE D2CF D2D0` | ? | anunciados; mapear (foco passos? zoom?) |
+| **Set de iris/shutter/ISO** | `0x9205`? | `5007 5010 D200 D20D D21E` na lista de controls | valor tipado | anunciados como setáveis → M5 |
+
+✅ `sony::SonyControlCode` já usa os codes reais (sem mais `0xFFFF`).
 
 ---
 
@@ -115,9 +124,10 @@ estruturais precisam de um valor exibido para confirmar; os `[HIP]` precisam de 
 se moveu): **valor do EI** (Cine EI), **flag de modo Cine EI/Flexible ISO**, e **frame
 rate do projeto** (23.98→59.94). Consequências: (a) não dá para converter a fração do
 `0xD20D` em ângulo sem o fps; (b) não dá para saber se o `0xD21E`=800 é "base Cine EI"
-ou "ISO flex em 800". **Próxima fronteira: `SDIO_GetExtDeviceInfo (0x9202)`** — já é
-chamado no handshake mas a resposta é DESCARTADA; parsear para obter a lista completa
-de props/controls suportados (e possivelmente ler os que faltam via 0x1015/0x9205).
+ou "ISO flex em 800". **`0x9202` decodificado (2026-07-09)**: anuncia **25 props** — as 22 do `0x9209` **+
+`0x500C`, `0xD200`, `0xD21F`** (não retornadas pelo dump → provavelmente desabilitadas
+no modo atual; candidatas a fps/EI — investigar por que não aparecem, ex. habilitar
+por modo de câmera ou ler via `0x1015`).
 `0xD214` (u32=0x2397540=37.320.000) segue desconhecido — estável sob mudanças de
 ângulo, EI e fps.
 
