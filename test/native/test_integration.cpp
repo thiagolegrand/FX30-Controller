@@ -109,8 +109,51 @@ static void test_sony_handshake() {
   cam.stop();
 }
 
+static void test_liveview_fetch_and_truncation() {
+  TEST_GROUP("integration/lv_fetch_truncation");
+
+  MockCamera cam;
+  CHECK(cam.start());
+  if (cam.port() == 0) return;
+
+  PosixTcpTransportFactory factory;
+  ptpip::PtpIp link(factory);
+  uint8_t guid[16] = {0};
+  CHECK(link.connect("127.0.0.1", guid, "NativeTest", cam.port()));
+  sony::SonyCamera camc(link);
+  CHECK(camc.begin());
+
+  // 1) Fetch normal: frame sintético de 3000 bytes com SOI após o preâmbulo.
+  ptpip::OpResult r = camc.fetchLiveViewFrame();
+  CHECK(r.ok);
+  CHECK_EQ_INT(r.data.size(), 3000);
+  CHECK(!r.dataTruncated);
+  CHECK(r.data.size() > 17 && r.data[16] == 0xFF && r.data[17] == 0xD8);
+
+  // 2) Teto menor que o frame: payload drenado e descartado, resposta OK.
+  ptpip::OpResult r2 = link.transact(sony::OP_GET_OBJECT,
+                                     { sony::SONY_LV_HANDLE }, {},
+                                     /*wantData=*/true, 8000, /*maxDataLen=*/1024);
+  CHECK(r2.ok);
+  CHECK(r2.dataTruncated);
+  CHECK_EQ_INT(r2.data.size(), 0);
+
+  // 3) CRÍTICO: o dreno preservou a sincronia — a próxima operação funciona.
+  ptp::DeviceInfo di = camc.getDeviceInfo();
+  CHECK(di.valid);
+  CHECK_EQ_STR(di.model, "ILME-FX30");
+
+  // 4) Handle inválido -> resposta != OK, sem travar.
+  ptpip::OpResult r3 = camc.fetchLiveViewFrame(0x12345678u);
+  CHECK(!r3.ok);
+
+  link.close();
+  cam.stop();
+}
+
 void run_integration_tests() {
   test_connect_and_device_info();
   test_connect_failure_bad_port();
   test_sony_handshake();
+  test_liveview_fetch_and_truncation();
 }

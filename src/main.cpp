@@ -42,8 +42,23 @@ ui::Menus      g_menus(g_disp);
 
 static uint8_t g_guid[16] = {0};
 static core::Phase g_lastPhase = core::Phase::BOOT;
-static uint32_t g_lastDraw = 0;
+static uint32_t g_lastSig = 0;   // hash do último frame desenhado (anti-flicker)
+static uint32_t g_toastMs = 0;   // quando o último toast foi mostrado
 static bool g_uiProps = false;   // tela do browser de props (tecla m)
+
+// Hash FNV-1a dos campos visíveis: só repinta quando algo muda de verdade.
+static uint32_t snapshotSig(const core::CameraSnapshot& s) {
+  uint32_t h = 2166136261u;
+  auto mix = [&](uint32_t v) { h = (h ^ v) * 16777619u; };
+  auto mixStr = [&](const String& str) { for (char c : str) mix(uint8_t(c)); };
+  mix(uint32_t(s.phase)); mix(g_uiProps); mix(s.recording); mix(uint32_t(s.battery));
+  mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
+  for (uint8_t i = 0; i < s.propCount; ++i) {
+    mix(s.props[i].code); mix(s.props[i].value); mix(s.props[i].changed);
+  }
+  if (s.recording) mix((millis() - s.recStartMs) / 1000);  // tick do cronômetro
+  return h;
+}
 
 // GUID do host derivado do MAC (estável entre reboots).
 static void makeGuid() {
@@ -153,19 +168,23 @@ void loop() {
 
   // Teclado -> comandos/ações.
   char c;
-  if (g_kb.poll(c)) onKey(c);
+  if (g_kb.poll(c)) { onKey(c); g_toastMs = millis(); }
 
   // Snapshot de estado + atualização do nível de bateria local.
   int bat = g_power.batteryPercent();
   g_state.update([&](core::CameraSnapshot& s){ s.battery = bat; });
   core::CameraSnapshot s = g_state.snapshot();
 
-  // Redesenha em troca de fase ou a cada 500 ms (evita flicker/CPU à toa).
-  uint32_t now = millis();
-  if (s.phase != g_lastPhase || now - g_lastDraw > 500) {
+  // Toast expira: força um repaint p/ limpar a faixa (~1.5 s depois da tecla).
+  if (g_toastMs && millis() - g_toastMs > 1500) { g_toastMs = 0; g_lastSig = 0; }
+
+  // Anti-flicker: repinta SÓ quando o conteúdo visível muda (hash) — nada de
+  // fillScreen a cada 500 ms. Em REC o hash inclui o segundo do cronômetro.
+  uint32_t sig = snapshotSig(s);
+  if (sig != g_lastSig) {
     render(s);
     g_lastPhase = s.phase;
-    g_lastDraw = now;
+    g_lastSig = sig;
   }
 
   delay(20);  // a UI cede CPU; a task de rede trabalha em paralelo.

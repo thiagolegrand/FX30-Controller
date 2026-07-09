@@ -179,7 +179,8 @@ void MockCamera::serveCommandChannel(int fd) {
     uint32_t dpi    = getU32(body.data());
     uint16_t opcode = getU16(body.data() + 4);
     uint32_t tid    = getU32(body.data() + 6);
-    uint16_t p0     = body.size() >= 14 ? uint16_t(getU32(body.data() + 10)) : 0;
+    uint32_t p0u32  = body.size() >= 14 ? getU32(body.data() + 10) : 0;
+    uint16_t p0     = uint16_t(p0u32);
 
     // Data phase host->device (se anunciada): consome START + END e coleta bytes.
     std::vector<uint8_t> outData;
@@ -258,6 +259,22 @@ void MockCamera::serveCommandChannel(int fd) {
         if (!sendDataPhase(fd, tid, allExtPropsFixture())) return;
         sendResponse(fd, RSP_OK, tid);
         break;
+
+      case sony::OP_GET_OBJECT: {
+        // "Frame de LV" sintético no handle Sony: preâmbulo + SOI JPEG + padrão
+        // de 3000 bytes. Serve p/ testar fetch E o teto maxDataLen do cliente.
+        if (p0u32 == sony::SONY_LV_HANDLE) {
+          std::vector<uint8_t> frame;
+          for (int i = 0; i < 16; ++i) frame.push_back(0xA5);   // preâmbulo
+          frame.push_back(0xFF); frame.push_back(0xD8);         // SOI
+          while (frame.size() < 3000) frame.push_back(uint8_t(frame.size() & 0xFF));
+          if (!sendDataPhase(fd, tid, frame)) return;
+          sendResponse(fd, RSP_OK, tid);
+        } else {
+          sendResponse(fd, 0x2009 /*InvalidObjectHandle*/, tid);
+        }
+        break;
+      }
 
       case sony::OP_OPEN_SESSION:
       case sony::OP_CLOSE_SESSION:

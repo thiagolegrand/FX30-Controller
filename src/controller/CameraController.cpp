@@ -185,6 +185,12 @@ void CameraController::refreshStatus() {
     for (uint8_t k = 0; k < _prevPropCount; ++k) {
       if (_prevPropCode[k] == p.code) {
         rows[n].changed = (_prevPropVal[k] != rows[n].value);
+        // [diff] sempre ligado (1 linha por mudança): torna qualquer caça a
+        // código trivial — mexa na câmera e a serial diz qual prop se moveu.
+        if (rows[n].changed)
+          Serial.printf("[diff] %04X: %lX -> %lX\n", p.code,
+                        (unsigned long)_prevPropVal[k],
+                        (unsigned long)rows[n].value);
         break;
       }
     }
