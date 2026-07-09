@@ -37,7 +37,8 @@ bool SonyCamera::sonyConnectHandshake() {
   if (!_link.transact(SDIO_CONNECT, {2, 0, 0}, {}, /*wantData=*/true).ok) return false;
   ptpip::OpResult ext = _link.transact(SDIO_GET_EXT_DEVICE_INFO, {0x00C8}, {}, /*wantData=*/true);
   if (!ext.ok) return false;
-  _extDeviceInfo = ext.data;  // lista de props/controls suportados (RE: 0x9202)
+  _extDeviceInfo = ext.data;  // cru (RE) + decodificado (capacidades)
+  _extInfo = parseExtDeviceInfo(ext.data);
   if (!_link.transact(SDIO_CONNECT, {3, 0, 0}, {}, /*wantData=*/true).ok) return false;
   return true;
 }
@@ -134,6 +135,21 @@ ptpip::OpResult SonyCamera::dumpAllProps() {
 }
 
 // ---- Parser do dump 0x9209 (formato Sony validado na FX30) ------------------
+ExtDeviceInfo parseExtDeviceInfo(const std::vector<uint8_t>& blob) {
+  // Layout confirmado na FX30 (2026-07-09): u16 version + u32 n + n×u16 props
+  // + u32 n + n×u16 controls. Robusto a truncamento (PtpReader com limites).
+  ExtDeviceInfo info;
+  ptp::PtpReader r(blob.data(), blob.size());
+  info.version = r.u16();
+  uint32_t np = r.u32();
+  for (uint32_t i = 0; i < np && r.ok(); ++i) info.props.push_back(r.u16());
+  uint32_t nc = r.u32();
+  for (uint32_t i = 0; i < nc && r.ok(); ++i) info.controls.push_back(r.u16());
+  info.valid = r.ok() && info.props.size() == np && info.controls.size() == nc;
+  if (!info.valid) { info.props.clear(); info.controls.clear(); }
+  return info;
+}
+
 std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob) {
   std::vector<ExtProp> out;
   ptp::PtpReader r(blob.data(), blob.size());

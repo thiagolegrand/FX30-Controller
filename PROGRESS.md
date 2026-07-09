@@ -3,7 +3,9 @@
 Documento vivo: **feito / decisões de design / lista de `TODO(FX30)`**.
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 
-_Última atualização: 2026-07-08 (v1.2 — conectividade)._
+_Última atualização: 2026-07-09 (v1.3 — controle funcionando na FX30 real:
+status ao vivo, REC, ISO/Shutter por passo; fixtures de regressão com blobs
+reais; credenciais persistidas em NVS; RE atrás da tecla `p`)._
 
 ---
 

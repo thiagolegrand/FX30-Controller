@@ -10,6 +10,7 @@
 #include "test/native/mini_test.h"
 #include "test/native/mock/MockCamera.h"
 #include "test/native/mock/PosixTcpTransport.h"
+#include "test/native/mock/RealCaptures.h"
 #include "protocol/ptp/Ptp.h"
 #include "protocol/ptpip/PtpIp.h"
 #include "protocol/sony/SonyCamera.h"
@@ -136,8 +137,59 @@ static void test_sony_ext_props() {
   sony::parseAllExtProps(trunc);  // não deve travar/estourar
 }
 
+// ---- REGRESSÃO contra blobs REAIS da FX30 (RealCaptures.h) ------------------
+static void test_fx30_real_props_dump() {
+  TEST_GROUP("real/fx30_props_dump_0x9209");
+  // Blob real de 396 bytes: parse TEM que fechar em exatamente 22 props.
+  std::vector<sony::ExtProp> props =
+      sony::parseAllExtProps(nativetest::fx30PropsDumpReal());
+  CHECK_EQ_INT(props.size(), 22);
+
+  // Valores confirmados na câmera na hora da captura ([CAP]):
+  const sony::ExtProp* iris = sony::findExtProp(props, sony::FX_IRIS);
+  CHECK(iris != nullptr);
+  if (iris) CHECK_EQ_INT(iris->current.i, 450);           // f/4.5
+  const sony::ExtProp* wb = sony::findExtProp(props, sony::FX_WB_KELVIN);
+  CHECK(wb != nullptr);
+  if (wb) CHECK_EQ_INT(wb->current.i, 5500);              // 5500K
+  const sony::ExtProp* sh = sony::findExtProp(props, sony::FX_SHUTTER);
+  CHECK(sh != nullptr);
+  if (sh) CHECK_EQ_INT(uint32_t(sh->current.i), 0xFFFFFFFFu); // shutter OFF
+  const sony::ExtProp* iso = sony::findExtProp(props, sony::FX_ISO_BASE);
+  CHECK(iso != nullptr);
+  if (iso) CHECK_EQ_INT(iso->current.i, 800);             // base Cine EI
+}
+
+static void test_fx30_real_ext_device_info() {
+  TEST_GROUP("real/fx30_ext_device_info_0x9202");
+  sony::ExtDeviceInfo info =
+      sony::parseExtDeviceInfo(nativetest::fx30ExtInfoReal());
+  CHECK(info.valid);
+  CHECK_EQ_INT(info.version, 0x00C8);
+  CHECK_EQ_INT(info.props.size(), 25);
+  CHECK_EQ_INT(info.controls.size(), 16);
+  // Controls confirmados/comportamentais:
+  CHECK(info.hasControl(0xD2C8));   // REC (funciona [CAP])
+  CHECK(info.hasControl(0xD2C1));   // AF
+  CHECK(info.hasControl(0xD2C2));   // still
+  CHECK(info.hasControl(0xD21E));   // ISO steppável (funciona [CAP])
+  CHECK(info.hasControl(0xD20D));   // shutter steppável (funciona [CAP])
+  CHECK(!info.hasControl(0xD20F));  // WB-K NÃO está na lista de controls
+  // Props anunciadas mas ausentes do dump 0x9209 (dormentes no modo atual):
+  bool hasD21F = false, has500C = false;
+  for (auto p : info.props) { if (p == 0xD21F) hasD21F = true; if (p == 0x500C) has500C = true; }
+  CHECK(hasD21F);
+  CHECK(has500C);
+  // Robustez: truncado -> invalid, sem crash.
+  std::vector<uint8_t> full = nativetest::fx30ExtInfoReal();
+  std::vector<uint8_t> t(full.begin(), full.begin() + 9);
+  CHECK(!sony::parseExtDeviceInfo(t).valid);
+}
+
 void run_prop_tests() {
   test_value_roundtrip();
   test_prop_desc_value_over_mock();
   test_sony_ext_props();
+  test_fx30_real_props_dump();
+  test_fx30_real_ext_device_info();
 }

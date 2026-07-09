@@ -92,8 +92,12 @@ static void test_sony_handshake() {
   sony::SonyCamera camc(link);
   CHECK(camc.begin());
   CHECK(camc.handshakeOk());
-  // O blob do 0x9202 (ExtDeviceInfo) deve ser retido para inspeção (RE).
-  CHECK_EQ_INT(camc.extDeviceInfo().size(), 4);   // fixture sintético do mock
+  // O 0x9202 deve ser retido cru E decodificado (capacidades) no handshake.
+  CHECK_EQ_INT(camc.extDeviceInfo().size(), 18);  // blob sintético do mock
+  CHECK(camc.extInfo().valid);
+  CHECK_EQ_INT(camc.extInfo().version, 0x00C8);
+  CHECK(camc.extInfo().hasControl(0xD2C8));
+  CHECK(!camc.extInfo().hasControl(0xD2C1));      // mock não anuncia AF
 
   // M5: setExtProp (0x9205) grava e o Get padrão reflete (round-trip no mock).
   CHECK(camc.setExtProp(0xD21E, ptp::makeIntValue(ptp::DT_UINT32, 3200)));

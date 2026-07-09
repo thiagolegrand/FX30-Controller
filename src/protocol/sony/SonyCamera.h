@@ -72,6 +72,24 @@ enum FxProp : uint16_t {
 };
 
 // Uma propriedade estendida do dump SDIO_GET_ALL_EXT_DEV_PROP (0x9209).
+// ---- SDIO_GetExtDeviceInfo (0x9202) decodificado ----------------------------
+// Layout confirmado na FX30 real (fw 6.00, 2026-07-09): u16 version (0x00C8) +
+// u32 n + n×u16 property codes + u32 n + n×u16 control codes. Os control codes
+// são os ajustáveis via 0x9207 (botões E props steppáveis).
+struct ExtDeviceInfo {
+  uint16_t version = 0;
+  std::vector<uint16_t> props;     // property codes anunciados
+  std::vector<uint16_t> controls;  // control codes anunciados (0x9207)
+  bool valid = false;
+
+  bool hasControl(uint16_t code) const {
+    for (auto c : controls) if (c == code) return true;
+    return false;
+  }
+};
+
+ExtDeviceInfo parseExtDeviceInfo(const std::vector<uint8_t>& blob);
+
 struct ExtProp {
   uint16_t      code   = 0;
   uint16_t      type   = 0;
@@ -101,8 +119,12 @@ public:
   bool handshakeOk() const { return _handshakeOk; }
 
   // Resposta crua do SDIO_GetExtDeviceInfo (0x9202) capturada no handshake:
-  // lista de props/controls suportados. Formato Sony = TODO(FX30) (RE).
+  // lista de props/controls suportados (layout: ver ExtDeviceInfo acima).
   const std::vector<uint8_t>& extDeviceInfo() const { return _extDeviceInfo; }
+
+  // Versão decodificada (parseada no handshake). Use hasControl() antes de
+  // step/controlDevice para saber se a câmera anuncia aquele code.
+  const ExtDeviceInfo& extInfo() const { return _extInfo; }
 
   // GetDeviceInfo padrão (funciona mesmo sem o 2º handshake) — smoke test.
   ptp::DeviceInfo getDeviceInfo();
@@ -147,6 +169,7 @@ private:
   bool _recording   = false;
   bool _handshakeOk = false;
   std::vector<uint8_t> _extDeviceInfo;  // blob cru do 0x9202 (ver getter)
+  ExtDeviceInfo _extInfo;               // 0x9202 decodificado
 };
 
 } // namespace sony

@@ -70,6 +70,8 @@ static void onKey(char c) {
     case 'f': g_queue.post(core::Command::IRIS_DOWN);
               g_screen.toast("IRIS -1 (abre)");  break;
     case 'e': g_screen.toast("MENU (M5)");       break;
+    case 'p': g_queue.post(core::Command::RE_TOGGLE);
+              g_screen.toast("RE serial on/off"); break;
     case 'g': g_screen.toast("Live View (M6)");  break;
     case 'h': g_queue.post(core::Command::DUMP_PROPS);
               g_screen.toast("dump props -> SD"); break;

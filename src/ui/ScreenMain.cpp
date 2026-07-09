@@ -78,10 +78,10 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s) {
   d.setTextColor(DIM, BG);
   d.setCursor(x, y); d.printf("CODEC %s  %s", s.codec.c_str(), s.model.c_str());
 
-  // rodapé de teclas
+  // rodapé de teclas (mapa real do firmware)
   d.setTextColor(ACCENT, BG);
   d.setCursor(x, d.height() - 12);
-  d.print("A:REC B:ISO C:WB D:FPS E:MENU");
+  d.print("a:REC b/n:ISO c/v:SH d/f:IRIS x:AF");
 }
 
 void ScreenMain::toast(const char* msg) {

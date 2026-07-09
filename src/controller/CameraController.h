@@ -60,7 +60,8 @@ private:
   String   _hostName = "Cardputer-FX30";
   uint8_t  _guid[16] = {0};
   uint32_t _lastKeepAliveMs = 0;   // último keep-alive PTP-IP (evita deauth ~30s)
-  uint32_t _lastExtInfoMs = 0;     // última emissão do blob 0x9202 (RE temporária)
+  uint32_t _lastExtInfoMs = 0;     // última emissão do blob 0x9202 (RE)
+  bool     _reMode = false;        // emissões de RE na serial (tecla `p`)
 };
 
 } // namespace controller

@@ -241,7 +241,14 @@ void MockCamera::serveCommandChannel(int fd) {
       case sony::SDIO_GET_EXT_DEVICE_INFO: {
         if (sdioPhase < 2) { sendResponse(fd, RSP_DEVICE_BUSY, tid); break; }
         gotExtInfo = true;
-        std::vector<uint8_t> info = { 0x01, 0x00, 0x00, 0x00 };  // sintético
+        // ExtDeviceInfo sintético no layout REAL da FX30 (ver RealCaptures.h):
+        // u16 version + u32 n + n×u16 props + u32 n + n×u16 controls.
+        std::vector<uint8_t> info;
+        putU16(info, 0x00C8);                       // version
+        putU32(info, 2);                            // 2 props
+        putU16(info, 0x5007); putU16(info, 0xD21E);
+        putU32(info, 2);                            // 2 controls
+        putU16(info, 0xD2C8); putU16(info, 0xD21E);
         if (!sendDataPhase(fd, tid, info)) return;
         sendResponse(fd, RSP_OK, tid);
         break;

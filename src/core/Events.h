@@ -26,6 +26,7 @@ enum class Command : uint8_t {
   SHUTTER_DOWN,   // M5: shutter -1 passo
   IRIS_UP,        // M5: íris +1 passo (0x5007, fecha)
   IRIS_DOWN,      // M5: íris -1 passo (abre)
+  RE_TOGGLE,      // liga/desliga as emissões de RE na serial ([props]/[E])
 };
 
 class CommandQueue {

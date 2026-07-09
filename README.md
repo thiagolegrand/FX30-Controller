@@ -3,22 +3,46 @@
 Controlador da **Sony FX30 (ILME-FX30)** rodando no **M5Stack Cardputer ADV**
 (ESP32-S3), comunicando por **Wi-Fi Direct → PTP-IP (TCP 15740)**.
 
+**Estado (2026-07-09): FUNCIONANDO na câmera real** — conexão estável, status ao
+vivo na tela (Íris/Shutter/WB/ISO), REC start/stop e ajuste de ISO/Shutter por
+passo, tudo confirmado comportamentalmente na FX30 (fw 6.00).
+
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
-Estado atual e próximos passos: [`PROGRESS.md`](PROGRESS.md).
+Estado por milestone: [`PROGRESS.md`](PROGRESS.md).
+Achados de engenharia reversa (property/control codes reais): [`docs/RE_FX30.md`](docs/RE_FX30.md).
 
 ---
 
-## ⚠️ Pré-requisito na câmera: Autent. Acesso = OFF
+## ⚠️ Pré-requisitos na câmera
 
-O controlador fala **PTP-IP sem criptografia**. Para isso, na FX30:
+O controlador fala **PTP-IP sem criptografia**. Na FX30:
 
 > **Rede → Opções de Rede → Config. Autent. Acesso → Autent. Acesso = OFF**
 
-Com **ON**, o canal é **SSH-cifrado** e o protocolo reverso **não** funciona
-(a chave privada não trafega na rede). Também: `Rede → PC Remote → Método =
-Wi-Fi Direct`, e firmware **3.00+** (piso para Wi-Fi). Pegue SSID/senha em
-"Wi-Fi Direct Info." e preencha em `src/main.cpp` (`CAM_SSID`/`CAM_PASS`) ou
-salve em NVS.
+Com **ON**, o canal é SSH-cifrado e nada funciona (sintoma: `cmd:init-ack-timeout`
+no log). Também: `Rede → PC Remote → Método = Wi-Fi Direct`, firmware **3.00+**,
+e **apenas um cliente** no AP da câmera (desconecte o celular).
+
+Credenciais: pegue SSID/senha em "Wi-Fi Direct Info." e preencha em
+`src/main.cpp` (`CAM_SSID`/`CAM_PASS`) **uma vez** — após o primeiro join
+bem-sucedido elas são salvas no **NVS** e builds futuros (mesmo com os
+placeholders) continuam conectando.
+
+---
+
+## Teclas (Cardputer)
+
+| Tecla | Ação | Estado |
+|---|---|---|
+| `a` | REC start/stop | ✅ confirmado na FX30 |
+| `b` / `n` | ISO +1 / −1 passo | ✅ confirmado |
+| `c` / `v` | Shutter +1 / −1 passo | ✅ confirmado (modo *speed*; em ângulo não responde) |
+| `d` / `f` | Íris +1 / −1 passo | mecanismo idêntico; aguarda lente de íris eletrônica |
+| `x` | Autofoco (meio-clique 800 ms) | aceito no protocolo |
+| `s` | Still | aceito, **sem efeito em modo filme** |
+| `h` | Dump de props (SD + serial) | ✅ |
+| `p` | Liga/desliga emissões de RE na serial | ✅ |
+| `` ` `` | Reconectar | ✅ |
 
 ---
 
@@ -33,43 +57,57 @@ src/
 ├─ protocol/
 │  ├─ ptpip/  Framing.h PtpIp.*     # transporte PTP-IP (framework-agnóstico)
 │  ├─ ptp/    Ptp.*                 # containers/parsers ISO 15740
-│  └─ sony/   SonyCamera.*          # opcodes/props Sony + 2º handshake (TODO(FX30))
+│  └─ sony/   SonyCamera.*          # handshake SDIO + props/controls reais da FX30
 ├─ controller/ CameraController.*   # cola UI<->protocolo (task de rede)
 ├─ ui/       ScreenMain.* Menus.h   # telas
-└─ storage/  Store.*                # NVS + SD (dump de props)
+└─ storage/  Store.*                # NVS (credenciais) + SD (dumps)
 
-test/native/   # mock server PTP-IP + testes (rodam no PC)
-tools/         # pcap_ptp_decode.py (decodifica capturas Wireshark)
-docs/          # relatório (fonte de verdade) + RE_FX30 (achados de captura)
+test/native/   # mock PTP-IP + testes; RealCaptures.h = blobs REAIS da FX30
+tools/         # pcap_ptp_decode.py, parse_prop_dump.py, serial_dump_reassemble.py
+docs/          # relatório (fonte de verdade) + RE_FX30 (códigos confirmados)
 ```
 
-A camada `protocol/` **não depende do Arduino**: é compilada e testada no PC
-contra um **mock server**, então o núcleo do projeto tem cobertura sem hardware.
+A camada `protocol/` **não depende do Arduino**: compila e é testada no PC contra
+um mock **e contra blobs reais capturados da FX30** (regressão de verdade).
+
+## Como funciona a conexão (validado na FX30)
+
+1. Wi-Fi join no AP da câmera (`WiFi.setSleep(false)` — sem isso o AP derruba o cliente).
+2. Handshake PTP-IP (InitCommand + InitEvent, TCP 15740).
+3. Handshake Sony SDIO: `0x9201(1) → 0x9201(2) → 0x9202(0xC8) → 0x9201(3)`.
+4. O `0x9202` anuncia props e **control codes** (REC=`0xD2C8`, AF=`0xD2C1`, …).
+5. Poll do `0x9209` a cada 2 s = status na tela **e** keep-alive (sem tráfego a
+   câmera desassocia em ~30 s).
+6. Ajustes: por **passo** via `0x9207` + i8 ±1 (set absoluto via 0x9205 não
+   funciona p/ ISO — clampa/AUTO).
 
 ---
 
 ## Build & testes
 
 ```bash
-# Testes de host (verificados — sem PlatformIO, só clang++/g++):
+# Testes de host (clang++/g++, sem hardware) — inclui regressão c/ blobs reais:
 make test
 
-# Testes de host via PlatformIO:
-pio test -e native
-
-# Decoder de captura (offline):
-python3 tools/pcap_ptp_decode.py --selftest
-python3 tools/pcap_ptp_decode.py sua_captura.pcapng
-
-# Firmware no Cardputer (requer PlatformIO + toolchain ESP32):
+# Firmware (PlatformIO):
 pio run -e cardputer-adv
-pio run -e cardputer-adv -t upload
+pio run -e cardputer-adv -t upload        # upload via USB
+
+# Se o upload falhar com "No serial data received" (stub do USB-JTAG do S3):
+python3 ~/.platformio/packages/tool-esptoolpy/esptool.py --chip esp32s3 \
+  --port /dev/cu.usbmodemXXXX --no-stub write_flash 0x10000 \
+  .pio/build/cardputer-adv/firmware.bin
+
+# Ferramentas de RE (offline):
+python3 tools/pcap_ptp_decode.py sua_captura.pcapng     # captura Wireshark
+python3 tools/parse_prop_dump.py props.bin              # dump 0x9209 (SD)
+python3 tools/serial_dump_reassemble.py cap.txt --tag D -o props.bin  # dump serial
 ```
 
-## Teclas (Cardputer)
-
-`a`=REC · `b`=ISO · `c`=WB · `d`=FPS · `e`=MENU · `f`=MEDIA · `g`=LIVE ·
-`h`=STATUS/dump props · `` ` ``=reconectar.
+Monitor serial (115200): logs `[net]` (conexão), `[stat]` (status), `[ctrl]`
+(comandos). No macOS, `pio device monitor` pode falhar sem TTY — use
+`stty -f /dev/cu.usbmodemXXXX 115200 raw -echo -hupcl && cat /dev/cu.usbmodemXXXX`
+(anexo passivo, não reseta a placa).
 
 ---
 

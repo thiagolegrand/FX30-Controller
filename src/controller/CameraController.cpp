@@ -29,6 +29,17 @@ bool CameraController::connectFlow() {
   Serial.printf("[net] Wi-Fi OK  rssi=%d dBm  local=%s  camera(gw)=%s\n",
                 _wifi.rssi(), local.toString().c_str(), cam.toString().c_str());
 
+  // Persiste as credenciais que FUNCIONARAM no NVS (só se mudaram — evita
+  // desgaste). Assim um firmware futuro com placeholders continua conectando.
+  {
+    String ss, pw;
+    bool have = _store.loadWifi(ss, pw);
+    if (!have || ss != _ssid || pw != _pass) {
+      _store.saveWifi(_ssid, _pass);
+      Serial.println("[net] credenciais Wi-Fi salvas no NVS.");
+    }
+  }
+
   // ---- 2) Sanidade do IP da câmera -----------------------------------------
   // Se o gateway veio 0.0.0.0, o DHCP não entregou rota: o socket na 15740
   // falharia como "cmd:socket" sem causa aparente. Diagnostica direto.
@@ -77,6 +88,14 @@ bool CameraController::connectFlow() {
   Serial.printf("[net] SDIO handshake: %s\n",
                 hs ? "OK — câmera liberou props/controle"
                    : "FALHOU — meio-conectado (só DeviceInfo). Falta confirmar sequência/params na FX30 (captura).");
+  if (hs && _cam.extInfo().valid) {
+    Serial.printf("[net] capacidades (0x9202 v0x%04X): %u props, %u controls:",
+                  _cam.extInfo().version,
+                  (unsigned)_cam.extInfo().props.size(),
+                  (unsigned)_cam.extInfo().controls.size());
+    for (auto c : _cam.extInfo().controls) Serial.printf(" %04X", c);
+    Serial.println();
+  }
 
   // ---- 5) Smoke test: GetDeviceInfo padrão (vale mesmo sem o 2º handshake) --
   ptp::DeviceInfo info = _cam.getDeviceInfo();
@@ -142,7 +161,7 @@ void CameraController::refreshStatus() {
       snprintf(buf, sizeof(buf), "%u/%u", unsigned(v >> 16), unsigned(v & 0xFFFF));
       sh = buf;
     } else {
-      sh = "ANG";  // câmera em modo ângulo: valor do ângulo = TODO(FX30) (diff)
+      sh = "OFF";  // 0xFFFFFFFF = shutter OFF (confirmado por diff 2026-07-09)
     }
   }
   if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_WB_KELVIN)) {
@@ -159,13 +178,15 @@ void CameraController::refreshStatus() {
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
 
-  // RE ao vivo: todas as props num linha só — mude um parâmetro na câmera e o
-  // código que se mover é ele. (Ferramenta de mapeamento; remover ao fechar M4.)
-  Serial.print("[props]");
-  for (const auto& p : props)
-    Serial.printf(" %04X=%llX", p.code, (unsigned long long)(uint64_t)p.current.i);
-  Serial.println();
-  Serial.flush();
+  // RE ao vivo (tecla `p` liga/desliga): todas as props numa linha — mude um
+  // parâmetro na câmera e o código que se mover é ele.
+  if (_reMode) {
+    Serial.print("[props]");
+    for (const auto& p : props)
+      Serial.printf(" %04X=%llX", p.code, (unsigned long long)(uint64_t)p.current.i);
+    Serial.println();
+    Serial.flush();
+  }
 }
 
 void CameraController::handle(Command cmd) {
@@ -229,11 +250,20 @@ void CameraController::handle(Command cmd) {
         case Command::IRIS_UP:      code = 0x5007; name = "IRIS";    d = +1; break;
         default:                    code = 0x5007; name = "IRIS";    d = -1; break;
       }
+      // Guarda de capacidade: avisa se a câmera não anuncia o code no 0x9202
+      // (envia mesmo assim — útil em RE; câmeras variam por modelo/firmware).
+      if (_cam.extInfo().valid && !_cam.extInfo().hasControl(code))
+        Serial.printf("[ctrl] AVISO: 0x%04X não anunciado nos controls (0x9202)\n", code);
       bool ok = _cam.stepExtProp(code, d);
       Serial.printf("[ctrl] STEP %s %+d via 0x9207/0x%04X: %s\n",
                     name, d, code, ok ? "aceito" : "RECUSADO");
       break;
     }
+
+    case Command::RE_TOGGLE:
+      _reMode = !_reMode;
+      Serial.printf("[ctrl] modo RE (emissoes [props]/[E]): %s\n", _reMode ? "ON" : "OFF");
+      break;
 
     case Command::CONNECT:
     case Command::NONE:
@@ -273,9 +303,9 @@ void CameraController::runLoop() {
       refreshStatus();
     }
 
-    // RE (0x9202): emite o ExtDeviceInfo capturado no handshake a cada 10s p/
-    // remontagem offline (ferramenta temporária — remover ao decodificar).
-    if (_link.isConnected() && !_cam.extDeviceInfo().empty() &&
+    // RE (0x9202, tecla `p` liga/desliga): emite o ExtDeviceInfo do handshake
+    // a cada 10s p/ remontagem offline.
+    if (_reMode && _link.isConnected() && !_cam.extDeviceInfo().empty() &&
         millis() - _lastExtInfoMs > 10000) {
       _lastExtInfoMs = millis();
       dumpBlobToSerial("E", _cam.extDeviceInfo());
