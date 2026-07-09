@@ -118,6 +118,17 @@ public:
   bool getPropValue(uint16_t propCode, uint16_t dataType, ptp::PtpValue& out);
   bool setPropValue(uint16_t propCode, const ptp::PtpValue& value);
 
+  // Set Sony (M5): SDIO_SetExtDevicePropValue (0x9205, "ControlDeviceA") com o
+  // valor absoluto na data phase. Para os codes que o 0x9202 anuncia na lista
+  // de controls (5007/5010/D200/D20D/D21E na FX30 fw 6.00).
+  // OBS(FX30): p/ ISO (0xD21E) o absoluto NÃO pega (câmera clampa no máx/AUTO,
+  // observado 2026-07-09) — use stepExtProp.
+  bool setExtProp(uint16_t propCode, const ptp::PtpValue& value);
+
+  // Ajuste POR PASSO via 0x9207 ("ControlDeviceB") com payload i8 (+1/-1),
+  // padrão dos corpos Sony novos (libgphoto2 [EX]) p/ ISO/shutter/iris.
+  bool stepExtProp(uint16_t propCode, int8_t delta);
+
   // Ações de alto nível (dependem dos control codes acima → TODO(FX30)).
   bool recStart();
   bool recStop();

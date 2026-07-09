@@ -20,6 +20,8 @@ enum class Command : uint8_t {
   AUTOFOCUS,      // AF meio-clique
   DUMP_PROPS,     // M2: SDIO_GET_ALL_EXT_DEV_PROP -> SD
   REFRESH_STATUS, // M4: poll de status
+  ISO_UP,         // M5: ISO +1 passo (0xD21E via 0x9207, payload i8)
+  ISO_DOWN,       // M5: ISO -1 passo
 };
 
 class CommandQueue {

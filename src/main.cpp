@@ -57,7 +57,10 @@ static void makeGuid() {
 static void onKey(char c) {
   switch (c) {
     case 'a': g_queue.post(core::Command::REC_TOGGLE); break;
-    case 'b': g_screen.toast("ISO menu (M5)");   break;
+    case 'b': g_queue.post(core::Command::ISO_UP);
+              g_screen.toast("ISO +1");          break;
+    case 'n': g_queue.post(core::Command::ISO_DOWN);
+              g_screen.toast("ISO -1");          break;
     case 'c': g_screen.toast("WB menu (M5)");    break;
     case 'd': g_screen.toast("FPS menu (M5)");   break;
     case 'e': g_screen.toast("MENU (M5)");       break;

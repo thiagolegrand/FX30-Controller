@@ -220,6 +220,7 @@ void MockCamera::serveCommandChannel(int fd) {
       }
 
       case sony::OP_SET_DEVICE_PROP_VAL:
+      case sony::SDIO_SET_EXT_DEVICE_PROP:   // set Sony (0x9205) — mesmo store
         propStore[p0] = outData;           // reflete no próximo Get
         sendResponse(fd, RSP_OK, tid);
         break;

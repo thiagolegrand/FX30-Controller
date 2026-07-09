@@ -95,6 +95,12 @@ static void test_sony_handshake() {
   // O blob do 0x9202 (ExtDeviceInfo) deve ser retido para inspeção (RE).
   CHECK_EQ_INT(camc.extDeviceInfo().size(), 4);   // fixture sintético do mock
 
+  // M5: setExtProp (0x9205) grava e o Get padrão reflete (round-trip no mock).
+  CHECK(camc.setExtProp(0xD21E, ptp::makeIntValue(ptp::DT_UINT32, 3200)));
+  ptp::PtpValue rd;
+  CHECK(camc.getPropValue(0xD21E, ptp::DT_UINT32, rd));
+  CHECK_EQ_INT(rd.i, 3200);
+
   link.close();
   cam.stop();
 }

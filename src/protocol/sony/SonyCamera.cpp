@@ -81,6 +81,19 @@ bool SonyCamera::setPropValue(uint16_t propCode, const ptp::PtpValue& value) {
   return r.ok;
 }
 
+bool SonyCamera::setExtProp(uint16_t propCode, const ptp::PtpValue& value) {
+  std::vector<uint8_t> data;
+  ptp::encodePtpValue(data, value);
+  auto r = _link.transact(SDIO_SET_EXT_DEVICE_PROP, { propCode }, data, false);
+  return r.ok;
+}
+
+bool SonyCamera::stepExtProp(uint16_t propCode, int8_t delta) {
+  std::vector<uint8_t> data = { uint8_t(delta) };  // i8 na wire (+1/-1)
+  auto r = _link.transact(SDIO_CONTROL_DEVICE, { propCode }, data, false);
+  return r.ok;
+}
+
 bool SonyCamera::controlDevice(uint16_t controlCode, const std::vector<uint8_t>& value) {
   if (controlCode == 0xFFFF) return false; // ainda não mapeado (TODO(FX30))
   // Padrão típico: SDIO_CONTROL_DEVICE com param = controlCode e data = value.
