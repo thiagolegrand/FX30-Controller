@@ -45,7 +45,7 @@ void ScreenMain::drawError(const String& msg) {
 void ScreenMain::drawMain(const core::CameraSnapshot& s) {
   auto& d = _d.gfx();
   d.fillScreen(BG);
-  header("CONNECTED", OK);
+  header("CONNECTED", hal::color::OK);  // qualificado: 'OK' colide com enum STATUS::OK da ROM (ets_sys.h)
 
   const int x = 4;
   int y = 20;
