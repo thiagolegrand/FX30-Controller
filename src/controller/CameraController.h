@@ -56,6 +56,7 @@ private:
   String   _ssid, _pass;
   String   _hostName = "Cardputer-FX30";
   uint8_t  _guid[16] = {0};
+  uint32_t _lastKeepAliveMs = 0;   // último keep-alive PTP-IP (evita deauth ~30s)
 };
 
 } // namespace controller

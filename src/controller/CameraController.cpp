@@ -155,6 +155,15 @@ void CameraController::runLoop() {
       handle(cmd);
     }
 
+    // Keep-alive: a FX30 desassocia o cliente (~30s) se a sessão PTP-IP fica
+    // ociosa. Uma operação leve periódica (GetDeviceInfo) mantém o link vivo,
+    // como o app oficial faz pollando propriedades. Se falhar, o socket caiu:
+    // fecha p/ reconectar no próximo laço.
+    if (_link.isConnected() && millis() - _lastKeepAliveMs > 2000) {
+      _lastKeepAliveMs = millis();
+      if (!_cam.getDeviceInfo().valid) _link.close();
+    }
+
     if (!_link.isConnected()) {
       _state.update([](core::CameraSnapshot& s){ s.phase = Phase::ERROR; s.status = "Conexao perdida"; });
     }

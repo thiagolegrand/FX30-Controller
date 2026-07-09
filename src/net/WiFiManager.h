@@ -16,6 +16,9 @@ public:
   bool join(const char* ssid, const char* pass, uint32_t timeoutMs = 15000) {
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
+    // Desliga o modem-sleep do Wi-Fi: sem isso o ESP32 dorme entre beacons e o AP
+    // da câmera o expulsa periodicamente (AUTH_LEAVE/ASSOC_LEAVE a cada ~30 s).
+    WiFi.setSleep(false);
     WiFi.disconnect(true, true);
     delay(100);
     WiFi.begin(ssid, pass);

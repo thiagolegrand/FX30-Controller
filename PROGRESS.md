@@ -11,9 +11,9 @@ _Última atualização: 2026-07-08 (v1.2 — conectividade)._
 
 | # | Milestone | Estado | Verificação |
 |---|-----------|--------|-------------|
-| **M0** | HAL + esqueleto na árvore modular | 🟡 escrito, **não compilado** aqui | Falta `pio run -e cardputer-adv` (sem toolchain ESP neste ambiente) |
-| **M1** | Conexão PTP-IP (handshake, session, DeviceInfo) | 🟢 **verde contra o mock** | `make test` / `pio test -e native` |
-| **M2** | Handshake Sony + dumper SD + `pcap_ptp_decode.py` + parser offline | 🟡 **handshake SDIO implementado `[EX]`** (verde vs mock); dumper/decoders prontos | mecanismo verde; **params/data-phases exatos na FX30 aguardam captura `[CAP]`** |
+| **M0** | HAL + esqueleto na árvore modular | 🟢 **compila, flasha e roda na FX30 ADV** (v1.2) | `pio run -e cardputer-adv` SUCCESS; upload USB `--no-stub`; boot estável |
+| **M1** | Conexão PTP-IP (handshake, session, DeviceInfo) | 🟢 **CONFIRMADO no HW real** (além do mock) | `[net] PTP-IP OK connNumber=…` + DeviceInfo real da FX30 |
+| **M2** | Handshake Sony + dumper SD + `pcap_ptp_decode.py` + parser offline | 🟢 **handshake SDIO `[EX]` CONFIRMADO na FX30 real** (2026-07-08) | `[net] SDIO handshake: OK` + `DeviceInfo model='ILME-FX30' fw='6.00'` no HW |
 | M3 | REC/Shutter/AF | ⬜ control codes `TODO(FX30)` | — |
 | M4 | Leitura de status | 🟡 **mecanismo verde** (get desc/value); falta mapear property codes FX30 | `make test` (contra mock) |
 | M5 | Set de parâmetros | 🟡 **mecanismo verde** (set + reflexão); menus ainda stub | `make test` (contra mock) |
