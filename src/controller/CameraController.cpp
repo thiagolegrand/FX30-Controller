@@ -92,7 +92,30 @@ bool CameraController::connectFlow() {
       s.firmware = String(info.deviceVersion.c_str());
     }
   });
+
   return true;
+}
+
+void CameraController::dumpPropsToSerial() {
+  // RE (M4/M5): blob cru das props estendidas (Sony 0x9209) em hex, emoldurado,
+  // p/ capturar com `cat` e decodificar com tools/parse_prop_dump.py.
+  ptpip::OpResult dump = _cam.dumpAllProps();
+  // Cada linha é marcada com seu OFFSET: "[D]<off>:<hex16>". Como o dump repete,
+  // o parser remonta o blob juntando as linhas boas de vários dumps (tolerante a
+  // descarte de TX do CDC). len= permite validar o total.
+  Serial.printf("[dump] BEGIN op=0x9209 ok=%d rc=0x%04X len=%u\n",
+                int(dump.ok), dump.responseCode, (unsigned)dump.data.size());
+  Serial.flush();
+  for (size_t i = 0; i < dump.data.size(); i += 16) {
+    Serial.printf("[D]%04u:", (unsigned)i);
+    for (size_t j = i; j < i + 16 && j < dump.data.size(); ++j)
+      Serial.printf("%02X", dump.data[j]);
+    Serial.print('\n');
+    Serial.flush();
+    delay(3);
+  }
+  Serial.println("[dump] END");
+  Serial.flush();
 }
 
 void CameraController::handle(Command cmd) {
@@ -112,7 +135,9 @@ void CameraController::handle(Command cmd) {
       break;
 
     case Command::DUMP_PROPS: {
-      // M2: baixa todas as props e salva cru no SD para decifrar offline.
+      // RE (M4/M5): dump das props estendidas. Salva cru no SD (lossless) E
+      // emite na serial (formato tolerante a perda) p/ decifrar offline.
+      dumpPropsToSerial();
       ptpip::OpResult r = _cam.dumpAllProps();
       String path = _store.savePropDump(r.data);
       _state.update([&](core::CameraSnapshot& s){

@@ -93,6 +93,7 @@ static void render(const core::CameraSnapshot& s) {
 void setup() {
   auto cfg = M5.config();
   M5Cardputer.begin(cfg, true);
+  Serial.setTxBufferSize(2048);   // segura o blob do [dump] sem descartar TX
   Serial.begin(115200);
   delay(200);
   Serial.println("\n[boot] FX30 Controller v1.2 — monitor serial ativo (diagnostico de rede).");

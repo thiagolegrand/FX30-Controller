@@ -83,17 +83,33 @@ que o app oficial envia logo após o `OpenSession` — opcode, params, e a data 
 
 ## 4. Property codes (leitura/escrita de status e parâmetros)
 
-| Parâmetro | DevicePropCode | DataType | Form (enum/range) | Formato/observação | Fonte |
-|-----------|----------------|----------|-------------------|--------------------|-------|
-| ISO / Gain | `0x____` | | | | `[CAP]` |
-| White Balance | `0x____` | | | | `[CAP]` |
-| Tint | `0x____` | | | | `[HIP]` |
-| Shutter | `0x____` | | | | `[CAP]` |
-| Iris/Aperture | `0x____` | | | | `[CAP]` |
-| FPS (rec) | `0x____` | | | | `[CAP]` |
-| Codec/File format | `0x____` | | | | `[HIP]` |
-| Battery (câmera) | `0x____` | | | | `[EX]` |
-| Media/Slot | `0x____` | | | | `[CAP]` |
+Fonte dos códigos: **dump `0x9209` (GetAllExtDeviceProp) da FX30 real** (fw 6.00),
+capturado via serial em 2026-07-08 e validado (parse limpo: **22 props / 396 bytes
+exatos**). Formato Sony: `u64 count` + por prop `{code(2) type(2) getSet(1)
+isEnabled(1) default(var) current(var) formFlag(1) form}`. Confirmação `[CAP]` =
+valor `current` do dump bateu com o valor exibido na câmera.
+
+| Parâmetro | DevicePropCode | DataType | current (no dump) | Confirmação | Fonte |
+|-----------|----------------|----------|-------------------|-------------|-------|
+| **Iris/Aperture (FNumber)** | `0x5007` | u16 | 450 → **f/4.5** | ✅ bateu | `[CAP]` |
+| **WB Temp. de cor (Kelvin)** | `0xD20F` | u16 (range 2500–9900, passo 100) | 5500 → **5500K** | ✅ bateu | `[CAP]` |
+| **EV/exposição** | `0xD218` (i8, range -1..100) e/ou `0xD20E` (u8) | — | mudaram ao alterar EV 0→−2.0 (`0xD218` 33→17, `0xD20E` 5→4) | ✅ *diff* identificou | `[CAP]` |
+| ~~Exposure Comp~~ `0x5010` | `0x5010` | i16 | ficou 0 mesmo com EV=−2.0 | ❌ **NÃO é o EV** (match 0/0.0 era coincidência) | — |
+| **Shutter (velocidade)** | `0xD20D` | u32 = `num<<16 \| den` | `0x00010064` → **1/100** (0xFFFFFFFF quando em modo ângulo) | ✅ *diff* (setou 1/100) | `[CAP]` |
+| ISO base (sensor) | `0xD21E` | u32 | 800 fixo (não acompanha o EI exibido — Cine EI) | ⚠️ é a base, não o EI | `[CAP?]` |
+| Nível de exposição (medido) | `0xD218` (i8), `0xD20E` (u8) | — | mudam com EV **e** ISO (readout, não setável) | `[CAP]` diff | `[HIP]` |
+| (código `0xD214` u32=37320000: estável, significado desconhecido) | `0xD214` | u32 | — | não é shutter | `[HIP]` |
+| White Balance (modo) | `0x5005` | u16 (enum 12) | 32786 | estrutural | `[CAP?]` |
+| Modo de exposição (P/A/S/M) | `0x500E` | u16 (enum 13) | 32851 | estrutural | `[CAP?]` |
+| Modo de foco | `0x500A` | u16 (enum 2) | 32772 | estrutural | `[CAP?]` |
+| Medição | `0x500B` | u16 (enum 6) | 32774 | estrutural | `[CAP?]` |
+| Compressão/qualidade | `0x5004` | u8 | 3 | estrutural | `[CAP?]` |
+| StillCaptureMode | `0x5013` | u16 | 0 | estrutural | `[CAP?]` |
+| (status/flags Sony) | `0xD201/D203/D20E/D211/D213/D217/D218/D221/D222/D215/D20D` | — | vários | a mapear por diff | `[HIP]` |
+
+Blob cru completo + parse em `scratchpad/props.bin` (sessão 2026-07-08). Os `[CAP?]`
+estruturais precisam de um valor exibido para confirmar; os `[HIP]` precisam de *diff*
+(mudar na câmera e ver qual `current` muda).
 
 → Alimenta o M4 (leitura de status) e o M5 (menus de set).
 

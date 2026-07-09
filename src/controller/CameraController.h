@@ -43,6 +43,7 @@ private:
   void runLoop();
   bool connectFlow();
   void handle(core::Command cmd);
+  void dumpPropsToSerial();   // RE (M4/M5): blob 0x9209 em hex na serial
 
   core::AppState&       _state;
   core::CommandQueue&   _queue;
