@@ -71,6 +71,12 @@ public:
   uint32_t nextTransactionId() { return ++_transactionId; }
   uint32_t connectionNumber() const { return _connNumber; }
 
+  // Lê UM evento assíncrono do canal de eventos, se houver (espera curta).
+  // Preenche code + até 3 params. Retorna false se nada chegou no prazo.
+  // OBS: eventos PTP-IP são pacotes pequenos (<=26B) que chegam inteiros na
+  // prática; um stall no meio do pacote é tolerado até timeoutMs.
+  bool pollEvent(uint16_t& codeOut, uint32_t params[3], uint32_t timeoutMs = 2);
+
 private:
   // framing sobre um ITransport arbitrário
   bool sendPacket(core::ITransport& t, uint32_t type,

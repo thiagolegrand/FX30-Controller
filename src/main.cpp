@@ -69,44 +69,53 @@ static void makeGuid() {
   g_guid[15] = mac[5];
 }
 
+// Toast seguro: em Live View a task de REDE é dona do display (toast junto
+// com drawJpg = deadlock do SPI, visto no HW); fora do LV, desenha sob lock.
+static void uiToast(const char* msg) {
+  if (g_state.snapshot().liveView) return;
+  g_disp.lock();
+  g_screen.toast(msg);
+  g_disp.unlock();
+}
+
 // Traduz uma tecla em comando/ação de UI.
 static void onKey(char c) {
   switch (c) {
     case 'a': g_queue.post(core::Command::REC_TOGGLE); break;
     case 'b': g_queue.post(core::Command::ISO_UP);
-              g_screen.toast("ISO +1");          break;
+              uiToast("ISO +1");          break;
     case 'n': g_queue.post(core::Command::ISO_DOWN);
-              g_screen.toast("ISO -1");          break;
+              uiToast("ISO -1");          break;
     case 'c': g_queue.post(core::Command::SHUTTER_UP);
-              g_screen.toast("SHUTTER +1");      break;
+              uiToast("SHUTTER +1");      break;
     case 'v': g_queue.post(core::Command::SHUTTER_DOWN);
-              g_screen.toast("SHUTTER -1");      break;
+              uiToast("SHUTTER -1");      break;
     case 'd': g_queue.post(core::Command::IRIS_UP);
-              g_screen.toast("IRIS +1 (fecha)"); break;
+              uiToast("IRIS +1 (fecha)"); break;
     case 'f': g_queue.post(core::Command::IRIS_DOWN);
-              g_screen.toast("IRIS -1 (abre)");  break;
-    case 'e': g_screen.toast("MENU (M5)");       break;
+              uiToast("IRIS -1 (abre)");  break;
+    case 'e': uiToast("MENU (M5)");       break;
     case 'p': g_queue.post(core::Command::RE_TOGGLE);
-              g_screen.toast("RE serial on/off"); break;
+              uiToast("RE serial on/off"); break;
     case 'w': g_queue.post(core::Command::WB_UP);
-              g_screen.toast("WB +100K");         break;
+              uiToast("WB +100K");         break;
     case 'q': g_queue.post(core::Command::WB_DOWN);
-              g_screen.toast("WB -100K");         break;
+              uiToast("WB -100K");         break;
     case 'y': g_queue.post(core::Command::D200_UP);
-              g_screen.toast("D200 +1 (exp)");    break;
+              uiToast("D200 +1 (exp)");    break;
     case 't': g_queue.post(core::Command::D200_DOWN);
-              g_screen.toast("D200 -1 (exp)");    break;
+              uiToast("D200 -1 (exp)");    break;
     case 'g': g_queue.post(core::Command::LV_TOGGLE);
-              g_screen.toast("Live View...");     break;
+              uiToast("Live View...");     break;
     case 'm': g_uiProps = !g_uiProps;             break;  // alterna tela de props
     case 'h': g_queue.post(core::Command::DUMP_PROPS);
-              g_screen.toast("dump props -> SD"); break;
+              uiToast("dump props -> SD"); break;
     case 'x': g_queue.post(core::Command::AUTOFOCUS);
-              g_screen.toast("AF (0xD2C1)...");   break;
+              uiToast("AF (0xD2C1)...");   break;
     case 's': g_queue.post(core::Command::SHUTTER);
-              g_screen.toast("still (0xD2C2)...");break;
+              uiToast("still (0xD2C2)...");break;
     case '`': g_queue.post(core::Command::CONNECT);
-              g_screen.toast("reconectando...");  break;
+              uiToast("reconectando...");  break;
     default: break;
   }
 }
@@ -182,7 +191,9 @@ void loop() {
   // fillScreen a cada 500 ms. Em REC o hash inclui o segundo do cronômetro.
   uint32_t sig = snapshotSig(s);
   if (sig != g_lastSig) {
+    g_disp.lock();          // display compartilhado com a task de rede (LV)
     render(s);
+    g_disp.unlock();
     g_lastPhase = s.phase;
     g_lastSig = sig;
   }

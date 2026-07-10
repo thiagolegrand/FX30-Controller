@@ -35,6 +35,10 @@ bool SonyCamera::sonyConnectHandshake() {
   // -------------------------------------------------------------------------
   if (!_link.transact(SDIO_CONNECT, {1, 0, 0}, {}, /*wantData=*/true).ok) return false;
   if (!_link.transact(SDIO_CONNECT, {2, 0, 0}, {}, /*wantData=*/true).ok) return false;
+  // Versão do protocolo SDIO = 200 (0xC8). A 300 (0x12C) existe e anuncia MUITO
+  // mais props/controls (353/55 vs 25/16), MAS muda o layout do 0x9209 (ENUM
+  // vira lista DUPLA + irregularidades) e quebra o parser. O v200 já traz tudo
+  // que usamos (inclusive REC 0xD2C8). Blob v300 salvo em docs p/ RE futura.
   ptpip::OpResult ext = _link.transact(SDIO_GET_EXT_DEVICE_INFO, {0x00C8}, {}, /*wantData=*/true);
   if (!ext.ok) return false;
   _extDeviceInfo = ext.data;  // cru (RE) + decodificado (capacidades)

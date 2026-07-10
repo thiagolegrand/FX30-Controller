@@ -170,53 +170,60 @@ void CameraController::refreshStatus() {
     _lastWbK = uint16_t(p->current.i);   // base p/ WB_UP/WB_DOWN (set ±100)
   }
   if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_ISO_BASE)) {
-    snprintf(buf, sizeof(buf), "%ld", (long)p->current.i);
-    iso = buf;
+    // Empacotamento Sony: bits 0-23 = valor; 0xFFFFFF = AUTO (byte alto = modo).
+    uint32_t v = uint32_t(p->current.i) & 0xFFFFFFu;
+    if (v == 0xFFFFFFu) {
+      iso = "AUTO";
+    } else {
+      snprintf(buf, sizeof(buf), "%lu", (unsigned long)v);
+      iso = buf;
+    }
   }
-  // Browser de props (tecla `m`): publica todas as props + flag de mudança
-  // comparando com o poll anterior (RE no aparelho, sem computador).
+  // Diff de TODAS as props (catálogo v300: ~353) + browser das 26 primeiras.
+  // [diff] sempre ligado: mexa na câmera e a serial diz qual código se moveu.
   core::PropRow rows[core::kMaxPropRows];
-  uint8_t n = 0;
+  uint8_t nRows = 0;
+  uint16_t n = 0;
   for (const auto& p : props) {
-    if (n >= core::kMaxPropRows) break;
-    rows[n].code  = p.code;
-    rows[n].value = uint32_t(p.current.i);
-    rows[n].changed = false;
-    for (uint8_t k = 0; k < _prevPropCount; ++k) {
+    if (n >= kMaxPrevProps) break;
+    uint32_t v = uint32_t(p.current.i);
+    bool changed = false;
+    for (uint16_t k = 0; k < _prevPropCount; ++k) {
       if (_prevPropCode[k] == p.code) {
-        rows[n].changed = (_prevPropVal[k] != rows[n].value);
-        // [diff] sempre ligado (1 linha por mudança): torna qualquer caça a
-        // código trivial — mexa na câmera e a serial diz qual prop se moveu.
-        if (rows[n].changed)
+        changed = (_prevPropVal[k] != v);
+        if (changed)
           Serial.printf("[diff] %04X: %lX -> %lX\n", p.code,
-                        (unsigned long)_prevPropVal[k],
-                        (unsigned long)rows[n].value);
+                        (unsigned long)_prevPropVal[k], (unsigned long)v);
         break;
       }
     }
-    _prevPropCode[n] = rows[n].code;
-    _prevPropVal[n]  = rows[n].value;
+    _prevPropCode[n] = p.code;
+    _prevPropVal[n]  = v;
     ++n;
+    if (nRows < core::kMaxPropRows) {
+      rows[nRows].code = p.code;
+      rows[nRows].value = v;
+      rows[nRows].changed = changed;
+      ++nRows;
+    }
   }
   _prevPropCount = n;
 
-  // REC verdadeiro: a CÂMERA é a fonte (0xD215 != 0 = gravando), cobrindo
-  // também REC iniciado no corpo. Borda de subida arma o cronômetro.
-  bool camRec = false;
-  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_REC_STATE))
-    camRec = (p->current.i != 0);
-  uint32_t recT0 = 0;
-  if (camRec && !_camRecPrev) recT0 = millis();          // começou agora
-  bool recRising = (camRec && !_camRecPrev);
-  _camRecPrev = camRec;
+  // REC no display: estado LOCAL (tecla `a`). O REC iniciado no corpo NÃO
+  // aparece em nenhuma das 22 props do 0x9209 (testado 2026-07-09: gravação
+  // não moveu nada) — a fonte real deve ser o CANAL DE EVENTOS (ver runLoop).
+  bool rec = _cam.recording();
+  bool recRising = (rec && !_camRecPrev);
+  uint32_t recT0 = recRising ? millis() : 0;
+  _camRecPrev = rec;
 
   _state.update([&](core::CameraSnapshot& s){
     s.iris = iris; s.shutter = sh; s.wb = wb; s.iso = iso;
-    s.propCount = n;
-    for (uint8_t k = 0; k < n; ++k) s.props[k] = rows[k];
-    s.recording = camRec;
-    if (recRising)       s.recStartMs = recT0;
-    else if (!camRec)    s.recStartMs = 0;
+    s.propCount = nRows;
+    for (uint8_t k = 0; k < nRows; ++k) s.props[k] = rows[k];
+    s.recording = rec;
+    if (recRising)  s.recStartMs = recT0;
+    else if (!rec)  s.recStartMs = 0;
   });
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
@@ -235,13 +242,11 @@ void CameraController::refreshStatus() {
 void CameraController::handle(Command cmd) {
   switch (cmd) {
     case Command::REC_TOGGLE: {
-      // Decide start/stop pelo estado REAL da câmera (0xD215, via poll) — cobre
-      // REC iniciado no corpo. A UI é atualizada pelo próximo refreshStatus.
-      bool wasRec = _camRecPrev;
+      bool wasRec = _cam.recording();
       bool ok = wasRec ? _cam.recStop() : _cam.recStart();
       Serial.printf("[ctrl] REC %s via 0xD2C8: %s\n",
                     wasRec ? "STOP" : "START", ok ? "aceito" : "RECUSADO");
-      refreshStatus();   // atualiza indicador/cronômetro sem esperar o poll
+      refreshStatus();   // atualiza banner/cronômetro sem esperar o poll
       break;
     }
 
@@ -354,7 +359,9 @@ void CameraController::handle(Command cmd) {
 void CameraController::lvTick() {
   // M6 (experimental): GetObject no handle Sony de LV; procura o SOI JPEG
   // (0xFFD8) no blob (há um preâmbulo proprietário) e desenha escalado.
+  uint32_t tFetch0 = millis();
   ptpip::OpResult r = _cam.fetchLiveViewFrame(sony::SONY_LV_HANDLE);
+  uint32_t tFetch = millis() - tFetch0;
   if (!r.ok || r.data.empty()) {
     ++_lvFails;
     Serial.printf("[lv] frame falhou rc=0x%04X len=%u trunc=%d (falhas=%u)\n",
@@ -392,10 +399,31 @@ void CameraController::lvTick() {
     return;
   }
 
+  uint32_t tDraw0 = millis();
   if (_disp) {
-    // 640x480 (tamanho típico do LV Sony) * 0.375 = 240x180 -> clip em 135.
+    // 640x360 (LV 16:9 da Sony) * 0.375 = 240x135 -> tela exata.
+    // lock(): o M5GFX não é thread-safe (deadlock com toast da UI, visto no HW).
+    _disp->lock();
     _disp->gfx().drawJpg(r.data.data() + soi, r.data.size() - soi,
                          0, 0, 240, 135, 0, 0, 0.375f);
+    _disp->unlock();
+  }
+  uint32_t tDraw = millis() - tDraw0;
+
+  // Medição de fps real + separação do gargalo (fetch vs decode+draw).
+  ++_lvFrames;
+  _lvFetchMs += tFetch;
+  _lvDrawMs  += tDraw;
+  uint32_t now = millis();
+  if (_lvWindowMs == 0) _lvWindowMs = now;
+  if (now - _lvWindowMs >= 5000) {
+    Serial.printf("[lv] fps=%.1f (fetch~%lums draw~%lums frame~%uB)\n",
+                  _lvFrames * 1000.0f / (now - _lvWindowMs),
+                  (unsigned long)(_lvFetchMs / _lvFrames),
+                  (unsigned long)(_lvDrawMs / _lvFrames),
+                  (unsigned)r.data.size());
+    _lvFrames = 0; _lvFetchMs = 0; _lvDrawMs = 0;
+    _lvWindowMs = now;
   }
 }
 
@@ -442,6 +470,28 @@ void CameraController::runLoop() {
     if (_link.isConnected() && millis() - _lastKeepAliveMs > 2000) {
       _lastKeepAliveMs = millis();
       refreshStatus();
+    }
+
+    // Canal de EVENTOS: drena eventos assíncronos. A FX30 INUNDA com 0xC203
+    // (PropertyChanged sem params, ~5/s) — esses viram só um contador a cada
+    // 10s; qualquer OUTRO evento (ou 0xC203 com params) é logado na hora.
+    if (_link.isConnected()) {
+      uint16_t evCode; uint32_t evP[3];
+      for (int k = 0; k < 8 && _link.pollEvent(evCode, evP); ++k) {
+        if (evCode == 0xC203 && !evP[0] && !evP[1] && !evP[2]) {
+          ++_evtC203;
+        } else {
+          Serial.printf("[evt] 0x%04X p0=%lX p1=%lX p2=%lX  <== INTERESSANTE\n",
+                        evCode, (unsigned long)evP[0], (unsigned long)evP[1],
+                        (unsigned long)evP[2]);
+        }
+      }
+      if (_evtC203 && millis() - _evtSummaryMs > 10000) {
+        Serial.printf("[evt] 0xC203 (PropChanged) x%lu nos ultimos 10s\n",
+                      (unsigned long)_evtC203);
+        _evtC203 = 0;
+        _evtSummaryMs = millis();
+      }
     }
 
     // RE (0x9202, tecla `p` liga/desliga): emite o ExtDeviceInfo do handshake

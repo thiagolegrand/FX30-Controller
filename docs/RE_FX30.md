@@ -141,6 +141,16 @@ ou "ISO flex em 800". **`0x9202` decodificado (2026-07-09)**: anuncia **25 props
 `0x500C`, `0xD200`, `0xD21F`** (não retornadas pelo dump → provavelmente desabilitadas
 no modo atual; candidatas a fps/EI — investigar por que não aparecem, ex. habilitar
 por modo de câmera ou ler via `0x1015`).
+
+**SDIO versão 300 (`0x12C`) — explorada e ARQUIVADA (2026-07-10).** A FX30 aceita a
+versão 300 no `0x9202` e aí anuncia **353 props / 55 controls** (vs 25/16 na v200) —
+inclui `0xD2C8` (REC) e dezenas de códigos novos (`D2E1 D2E2 D2F3 D302 D303 F002 F005
+F00C D30C…`). MAS o layout do `0x9209` v300 é DIFERENTE: **ENUM vira lista DUPLA**
+(count+values repetidos 2×), RANGE segue simples, há strings (`0xFFFF`, ex. `0xD223`),
+e há mais irregularidades além do ~prop 55 (parser trava). Blob real (8175 B) salvo em
+`docs/fx30_props_0x9209_v300.hex` p/ decodificação futura. **Decisão: firmware usa v200**
+(parser perfeito, já tem tudo que usamos). Decodificar o v300 é o caminho p/ os controls
+novos (candidatos a REC-state, foco, zoom, AEL).
 `0xD214` (u32=0x2397540=37.320.000) segue desconhecido — estável sob mudanças de
 ângulo, EI e fps.
 

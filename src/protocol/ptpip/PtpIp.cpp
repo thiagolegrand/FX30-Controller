@@ -102,6 +102,19 @@ bool PtpIp::connect(const char* host, const uint8_t guid[16],
   return true;
 }
 
+bool PtpIp::pollEvent(uint16_t& codeOut, uint32_t params[3], uint32_t timeoutMs) {
+  if (!_evt || !_evt->connected()) return false;
+  uint32_t type; std::vector<uint8_t> body;
+  if (!recvPacket(*_evt, type, body, timeoutMs)) return false;
+  // Payload do EVENT (CIPA DC-X005): eventCode(2) + transactionId(4) + params(4*N)
+  if (type != EVENT || body.size() < 6) return false;
+  codeOut = getU16(body.data());
+  for (int i = 0; i < 3; ++i)
+    params[i] = (body.size() >= size_t(6 + 4 * (i + 1)))
+                    ? getU32(body.data() + 6 + 4 * i) : 0;
+  return true;
+}
+
 void PtpIp::close() {
   if (_cmd) { _cmd->close(); _cmd.reset(); }
   if (_evt) { _evt->close(); _evt.reset(); }
