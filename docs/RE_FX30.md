@@ -88,8 +88,15 @@ controls(16): D2C1 D2C2 D2C3 D2C4 D2C7 D2C8 D2C9  5007 5010 D200 D20D D21E  D2CD
 | **Shutter ±1 passo** | `0x9207` | **`0xD20D`** | i8: +1/-1 | ✅ **[CAP] em modo SPEED** (1 passo/comando; D20D acompanha, ex. 1/125=0x1007D). **Em modo ÂNGULO não altera** — ângulo deve ter outro caminho (0xD200?) |
 | Íris ±1 passo | `0x9207` | `0x5007` | i8: +1/-1 | mecanismo idêntico; **não testado** (lente do usuário tem diafragma fixo) |
 | EV/? por passo | `0x9207` | `5010 D200` | i8 ±1 (presumido) | anunciados; **teste pendente** — teclas `y`/`t` no firmware (a 1ª tentativa nunca rodou: build falhou por case duplicado e flashamos firmware velho; corrigido) |
-| WB Kelvin (set absoluto) | `0x9205` | `0xD20F` | u16 current±100 | **teste pendente** — teclas `w`/`q` (mesmo motivo acima) |
-| **Live View (M6)** | `0x1009` GetObject | handle `0xFFFFC002` (alt `0xFFFFC001`) | frame JPEG c/ preâmbulo | **experimental, não testado** — tecla `g`; logs `[lv]` dizem rc/len p/ RE |
+| **WB Kelvin (set absoluto)** | `0x9205` | `0xD20F` | u16 (2500..9900, passo 100) | ✅ **[CAP] FUNCIONA** (teclas `w`/`q`, display acompanha ±100K — 2026-07-09) |
+
+**REGRA DESCOBERTA (mecanismo de escrita):** a lista de *controls* do `0x9202` indica o
+mecanismo — prop **NA lista** (ISO `D21E`, shutter `D20D`, iris `5007`) = ajusta **por
+passo** via `0x9207` (absoluto via 0x9205 é aceito mas ignorado/clampa); prop **FORA da
+lista** e gravável (WB-K `D20F`) = **set absoluto** via `0x9205`.
+| **Live View (M6)** | `0x1009` GetObject | **handle `0xFFFFC002`** | frame JPEG c/ preâmbulo (SOI ~offset 16) | ✅ **[CAP] FUNCIONA na FX30** (2026-07-09, imagem na tela; fps baixo era a espera de 200ms do laço — corrigido p/ 5ms em LV) |
+| **REC state (leitura)** | prop `0xD215` | — | u16: 0=parado; ≥0x8001 gravando (conta 8001..8007 durante) | ✅ **[CAP] diff** com REC no corpo (2026-07-09) → indicador REC verdadeiro |
+| ~~0xD200~~ | `0x9207` step | `0xD200` | i8 ±1 | ❌ aceito (RSP_OK) mas **sem efeito visível** (33 steps testados) — função desconhecida; NÃO é o ângulo |
 | ~~Set absoluto de ISO~~ | `0x9205` | `0xD21E` | u32 | ❌ **NÃO funciona p/ ISO**: aceito (RSP_OK) mas a câmera clampa no máx (32000) ou cai em AUTO (0xFFFFFF). Os corpos novos ajustam POR PASSO via 0x9207 |
 
 ✅ `sony::SonyControlCode` já usa os codes reais (sem mais `0xFFFF`).

@@ -70,6 +70,7 @@ private:
   uint32_t _lastExtInfoMs = 0;     // última emissão do blob 0x9202 (RE)
   bool     _reMode = false;        // emissões de RE na serial (tecla `p`)
   uint16_t _lastWbK = 0;           // último WB Kelvin lido (base p/ WB±100)
+  bool     _camRecPrev = false;    // estado REC reportado pela câmera (0xD215)
 
   // M6 Live View (experimental)
   hal::Display* _disp = nullptr;   // display p/ desenhar frames em modo LV

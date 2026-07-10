@@ -71,6 +71,8 @@ enum SonyControlCode : uint16_t {
 // ---- Property codes FX30 confirmados (dump 0x9209 + diff no HW real) --------
 // Fonte: docs/RE_FX30.md §4. Formatos observados na câmera.
 enum FxProp : uint16_t {
+  FX_REC_STATE = 0xD215,  // u16: 0 = parado; ≥0x8001 durante gravação (conta)
+                          // [CAP] diff 2026-07-09: REC no corpo -> 0->8001..8007->0
   FX_IRIS      = 0x5007,  // u16, FNumber×100 (450 = f/4.5)
   FX_SHUTTER   = 0xD20D,  // u32, (num<<16)|den (0x00010064 = 1/100); 0xFFFFFFFF = modo ângulo
   FX_WB_KELVIN = 0xD20F,  // u16, Kelvin (5500)

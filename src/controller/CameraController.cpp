@@ -200,10 +200,23 @@ void CameraController::refreshStatus() {
   }
   _prevPropCount = n;
 
+  // REC verdadeiro: a CÂMERA é a fonte (0xD215 != 0 = gravando), cobrindo
+  // também REC iniciado no corpo. Borda de subida arma o cronômetro.
+  bool camRec = false;
+  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_REC_STATE))
+    camRec = (p->current.i != 0);
+  uint32_t recT0 = 0;
+  if (camRec && !_camRecPrev) recT0 = millis();          // começou agora
+  bool recRising = (camRec && !_camRecPrev);
+  _camRecPrev = camRec;
+
   _state.update([&](core::CameraSnapshot& s){
     s.iris = iris; s.shutter = sh; s.wb = wb; s.iso = iso;
     s.propCount = n;
     for (uint8_t k = 0; k < n; ++k) s.props[k] = rows[k];
+    s.recording = camRec;
+    if (recRising)       s.recStartMs = recT0;
+    else if (!camRec)    s.recStartMs = 0;
   });
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
@@ -222,16 +235,13 @@ void CameraController::refreshStatus() {
 void CameraController::handle(Command cmd) {
   switch (cmd) {
     case Command::REC_TOGGLE: {
-      bool wasRec = _cam.recording();
+      // Decide start/stop pelo estado REAL da câmera (0xD215, via poll) — cobre
+      // REC iniciado no corpo. A UI é atualizada pelo próximo refreshStatus.
+      bool wasRec = _camRecPrev;
       bool ok = wasRec ? _cam.recStop() : _cam.recStart();
       Serial.printf("[ctrl] REC %s via 0xD2C8: %s\n",
                     wasRec ? "STOP" : "START", ok ? "aceito" : "RECUSADO");
-      bool rec = _cam.recording();
-      uint32_t t0 = rec ? millis() : 0;
-      _state.update([&](core::CameraSnapshot& s){
-        s.recording = rec;
-        s.recStartMs = t0;          // cronômetro de REC na UI
-      });
+      refreshStatus();   // atualiza indicador/cronômetro sem esperar o poll
       break;
     }
 
@@ -403,8 +413,10 @@ void CameraController::runLoop() {
     }
 
     // Conectado: processa comandos; timeout curto p/ detectar queda de link.
+    // Em LV o timeout cai p/ 5ms — os 200ms padrão limitavam o framerate
+    // (confirmado no HW: LV funcionou mas a ~2-3fps por causa desta espera).
     Command cmd;
-    if (_queue.receive(cmd, 200)) {
+    if (_queue.receive(cmd, _lvMode ? 5 : 200)) {
       if (cmd == Command::CONNECT) {
         _link.close();     // força reconexão no próximo laço
         continue;
