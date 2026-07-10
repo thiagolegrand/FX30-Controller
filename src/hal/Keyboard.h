@@ -21,7 +21,12 @@ public:
     if (!M5Cardputer.Keyboard.isPressed()) { _lastKey = 0; return false; }
     auto st = M5Cardputer.Keyboard.keysState();
     char c = 0;
-    for (auto ch : st.word) { c = ch; break; }
+    // Teclas especiais viram sentinelas ('\r' Enter, '\b' Backspace) p/ a UI de
+    // digitação (setup de Wi-Fi). Espaço e chars normais vêm de .word.
+    if (st.enter)      c = '\r';
+    else if (st.del)   c = '\b';
+    else if (st.space) c = ' ';
+    else { for (auto ch : st.word) { c = ch; break; } }
     if (!c) return false;
 
     if (c != _lastKey) {                      // borda: tecla nova

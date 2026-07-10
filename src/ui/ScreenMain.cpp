@@ -90,7 +90,7 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s) {
 
   d.setTextColor(ACCENT, BG);
   d.setCursor(4, d.height() - 12);
-  d.print("a:REC b/n:ISO c/v:SH d/f:IRIS m:props");
+  d.print("a:REC b/n:ISO c/v:SH d/f:IRIS  ?:ajuda");
 }
 
 void ScreenMain::drawProps(const core::CameraSnapshot& s) {
@@ -113,6 +113,55 @@ void ScreenMain::drawProps(const core::CameraSnapshot& s) {
     d.setCursor(x, y); d.printf("%04X", s.props[i].code);
     d.setTextColor(s.props[i].changed ? ACCENT : TXT, BG);
     d.setCursor(x + 30, y); d.printf("%lX", (unsigned long)s.props[i].value);
+  }
+}
+
+void ScreenMain::drawSetup(const String& ssid, const String& pass, int field) {
+  // Tela de configuração de Wi-Fi (digitação no teclado do Cardputer).
+  // field 0 = SSID, 1 = senha. Campo ativo com cursor "_" e destaque.
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3); d.print("CONFIG Wi-Fi da FX30");
+
+  d.setTextColor(DIM, BG);
+  d.setCursor(4, 22); d.print("SSID (Wi-Fi Direct Info.):");
+  d.setTextColor(field == 0 ? ACCENT : TXT, BG);
+  d.setCursor(8, 34); d.print(ssid.c_str());
+  if (field == 0) d.print("_");
+
+  d.setTextColor(DIM, BG);
+  d.setCursor(4, 54); d.print("Senha:");
+  d.setTextColor(field == 1 ? ACCENT : TXT, BG);
+  d.setCursor(8, 66); d.print(pass.c_str());          // senha visível (facilita digitar)
+  if (field == 1) d.print("_");
+
+  d.setTextColor(DIM, BG);
+  d.setCursor(4, 92);  d.print("Enter = proximo/salvar");
+  d.setCursor(4, 104); d.print("Backspace = apaga");
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 12);
+  d.print("camera: PC Remote > Wi-Fi Direct, Auth=OFF");
+}
+
+void ScreenMain::drawHelp() {
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3); d.print("TECLAS  (? volta)");
+  struct { const char* k; const char* v; } rows[] = {
+    {"a", "REC start/stop"}, {"b/n", "ISO +/-"}, {"c/v", "Shutter +/-"},
+    {"d/f", "Iris +/- (abre/fecha)"}, {"w/q", "WB Kelvin +/-"},
+    {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
+    {"h", "Dump props -> SD"}, {"k", "Reconfig Wi-Fi"}, {"`", "Reconectar"},
+  };
+  int y = 18;
+  for (auto& r : rows) {
+    d.setTextColor(ACCENT, BG); d.setCursor(4, y);  d.print(r.k);
+    d.setTextColor(TXT, BG);    d.setCursor(34, y); d.print(r.v);
+    y += 10;
   }
 }
 

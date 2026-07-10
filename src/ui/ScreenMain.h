@@ -17,6 +17,8 @@ public:
   void drawError(const String& msg);
   void drawMain(const core::CameraSnapshot& s);
   void drawProps(const core::CameraSnapshot& s);  // browser de props (tecla m)
+  void drawSetup(const String& ssid, const String& pass, int field);  // config Wi-Fi
+  void drawHelp();                                 // mapa de teclas (tecla ?)
   void toast(const char* msg);
 
 private:

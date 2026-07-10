@@ -23,10 +23,11 @@ Com **ON**, o canal é SSH-cifrado e nada funciona (sintoma: `cmd:init-ack-timeo
 no log). Também: `Rede → PC Remote → Método = Wi-Fi Direct`, firmware **3.00+**,
 e **apenas um cliente** no AP da câmera (desconecte o celular).
 
-Credenciais: pegue SSID/senha em "Wi-Fi Direct Info." e preencha em
-`src/main.cpp` (`CAM_SSID`/`CAM_PASS`) **uma vez** — após o primeiro join
-bem-sucedido elas são salvas no **NVS** e builds futuros (mesmo com os
-placeholders) continuam conectando.
+**Credenciais (v2.0): configuráveis no próprio Cardputer.** No primeiro boot sem
+credenciais salvas, o firmware abre a **tela de Config Wi-Fi** — digite SSID e
+senha (da tela "Wi-Fi Direct Info." da câmera) no teclado, Enter salva no **NVS**.
+Para trocar de câmera depois, tecla **`k`**. (Alternativa de dev: preencher
+`CAM_SSID`/`CAM_PASS` em `src/main.cpp` antes de compilar.)
 
 ---
 
@@ -40,15 +41,16 @@ placeholders) continuam conectando.
 | `d` / `f` | Íris +1 / −1 passo | mecanismo idêntico; aguarda lente de íris eletrônica |
 | `x` | Autofoco (meio-clique 800 ms) | aceito no protocolo |
 | `s` | Still | aceito, **sem efeito em modo filme** |
-| `g` | **Live View** (experimental) | implementado; aguarda teste |
+| `w` / `q` | WB Kelvin +100 / −100 | ✅ |
+| `g` | **Live View** (~3 fps) | ✅ |
 | `m` | **Browser de props** (RE no aparelho; mudanças em destaque) | ✅ |
-| `w` / `q` | WB Kelvin +100 / −100 (experimento) | aguarda teste |
-| `y` / `t` | Step 0xD200 ± (experimento: ângulo?) | aguarda teste |
+| `k` | **Configurar Wi-Fi** (SSID/senha) | ✅ |
+| `?` | **Ajuda** (mapa de teclas) | ✅ |
 | `h` | Dump de props (SD + serial) | ✅ |
 | `p` | Liga/desliga emissões de RE na serial | ✅ |
 | `` ` `` | Reconectar | ✅ |
 
-Teclas de ajuste (`b/n c/v d/f w/q y/t`) têm **auto-repeat** ao segurar.
+Teclas de ajuste (`b/n c/v d/f w/q`) têm **auto-repeat** ao segurar.
 
 ---
 

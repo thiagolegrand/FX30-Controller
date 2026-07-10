@@ -191,7 +191,7 @@ void CameraController::refreshStatus() {
     for (uint16_t k = 0; k < _prevPropCount; ++k) {
       if (_prevPropCode[k] == p.code) {
         changed = (_prevPropVal[k] != v);
-        if (changed)
+        if (changed && _reMode)          // [diff] só no modo RE (tecla `p`)
           Serial.printf("[diff] %04X: %lX -> %lX\n", p.code,
                         (unsigned long)_prevPropVal[k], (unsigned long)v);
         break;
@@ -339,17 +339,6 @@ void CameraController::handle(Command cmd) {
       break;
     }
 
-    case Command::D200_UP:
-    case Command::D200_DOWN: {
-      // RE: 0xD200 é steppável (lista de controls) e função desconhecida —
-      // candidato nº 1 a ÂNGULO do shutter. Testar em modo ângulo, olhando o
-      // display. (Se mexer noutra coisa, anotar o que mudou!)
-      int8_t d = (cmd == Command::D200_UP) ? +1 : -1;
-      bool ok = _cam.stepExtProp(0xD200, d);
-      Serial.printf("[ctrl] STEP 0xD200 %+d (experimento): %s\n", d, ok ? "aceito" : "RECUSADO");
-      break;
-    }
-
     case Command::CONNECT:
     case Command::NONE:
     default:
@@ -435,6 +424,9 @@ void CameraController::lvTick() {
 
 void CameraController::runLoop() {
   for (;;) {
+    // Gate de habilitação: durante o setup de Wi-Fi a rede fica ociosa.
+    if (!_enabled) { delay(100); continue; }
+
     // (Re)conecta se necessário.
     if (!_link.isConnected()) {
       connectFlow();

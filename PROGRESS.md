@@ -3,7 +3,13 @@
 Documento vivo: **feito / decisões de design / lista de `TODO(FX30)`**.
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 
-_Última atualização: 2026-07-09 (v1.4 — Live View experimental (`g`), browser
+_Última atualização: 2026-07-10 (v2.0 — release: **config de Wi-Fi no aparelho**
+(tela de digitação → NVS, tecla `k`; primeiro boot sem creds abre o setup),
+**tela de ajuda** (`?`), **serial limpa** ([diff]/RE atrás da tecla `p`),
+andaime de RE removido (D200), crash-loop do pollEvent corrigido. Histórico v1.x:
+Live View (`g`), browser de props (`m`)._
+
+_v1.4 (2026-07-09): Live View experimental (`g`), browser
 de props no aparelho (`m`, com destaque do que mudou), tela principal v2 (valores
 grandes + cronômetro REC), auto-repeat nas teclas de ajuste, teto de payload no
 transporte (sem PSRAM), fix PSRAM no ini, experimentos WB `w`/`q` e D200 `y`/`t`

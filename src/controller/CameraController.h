@@ -36,6 +36,11 @@ public:
     _hostName = hostName;
   }
 
+  // Liga/desliga o laço de conexão. Enquanto false (ex.: setup de Wi-Fi em
+  // curso), a task de rede fica ociosa e NÃO tenta conectar. Trocar as
+  // credenciais em modo desligado é seguro (a task não está usando o link).
+  void setEnabled(bool on) { _enabled = on; if (!on) _link.close(); }
+
   // Ponto de entrada da task de rede (loop infinito). Cria com xTaskCreate.
   static void taskEntry(void* self) {
     static_cast<CameraController*>(self)->runLoop();
@@ -67,6 +72,7 @@ private:
   String   _ssid, _pass;
   String   _hostName = "Cardputer-FX30";
   uint8_t  _guid[16] = {0};
+  volatile bool _enabled = false;  // laço de conexão ligado? (gate p/ setup)
   uint32_t _lastKeepAliveMs = 0;   // último keep-alive PTP-IP (evita deauth ~30s)
   uint32_t _lastExtInfoMs = 0;     // última emissão do blob 0x9202 (RE)
   bool     _reMode = false;        // emissões de RE na serial (tecla `p`)
