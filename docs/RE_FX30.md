@@ -94,7 +94,21 @@ controls(16): D2C1 D2C2 D2C3 D2C4 D2C7 D2C8 D2C9  5007 5010 D200 D20D D21E  D2CD
 mecanismo — prop **NA lista** (ISO `D21E`, shutter `D20D`, iris `5007`) = ajusta **por
 passo** via `0x9207` (absoluto via 0x9205 é aceito mas ignorado/clampa); prop **FORA da
 lista** e gravável (WB-K `D20F`) = **set absoluto** via `0x9205`.
-| **Live View (M6)** | `0x1009` GetObject | **handle `0xFFFFC002`** | frame JPEG c/ preâmbulo (SOI ~offset 16) | ✅ **[CAP] FUNCIONA na FX30** (2026-07-09, imagem na tela; fps baixo era a espera de 200ms do laço — corrigido p/ 5ms em LV) |
+| **Live View lento (M6)** | `0x1009` GetObject | `0xFFFFC002` | frame JPEG c/ preâmbulo | ✅ funciona ~3 fps (fallback) |
+| **Live View rápido (M6)** | HTTP `:60152/liveviewstream?...` (prop 0xD278) | — | ver notas abaixo | 🔴 **testado, DESLIGADO** (instabiliza a conexão) |
+
+**Live View HTTP — achados (2026-07-10), DESLIGADO por ora:** socket abre e entrega
+dados (net/LiveStream.h). Headers reais da FX30:
+`HTTP/1.1 200 OK | Transfer-Encoding: CHUNKED | Content-Type: image/jpeg |
+Server: UPnP/1.0 SonyImagingDevice/1.0`. Ou seja NÃO é o framing Sony antigo que
+supus — é **HTTP chunked** (`<hexsize>\r\n<dados>\r\n`) e o corpo tem um **header de
+frame Sony** (`B8 00 00 00 80 18 …`) + **JPEG** (vi `FF C4` DHT e as Huffman tables
+padrão nos bytes crus; falta localizar o `FF D8` SOI). PARSER CORRETO = de-chunkar,
+depois extrair JPEG (FF D8…FF D9) por frame. **PROBLEMA:** com o parser errado o
+socket cai e reabre sem parar, e a churn de um 2º socket TCP no Wi-Fi Direct **derruba
+a sessão PTP** (OpenSession recusada, Wi-Fi cai). Retomar numa sessão dedicada: (1)
+de-chunk correto, (2) manter o socket ABERTO (sem reabrir), (3) talvez pausar o poll
+PTP durante o LV. Bytes crus e headers salvos no histórico de RE.
 | **REC state (leitura)** | prop `0xD215` | — | u16: 0=parado; ≥0x8001 gravando (conta 8001..8007 durante) | ✅ **[CAP] diff** com REC no corpo (2026-07-09) → indicador REC verdadeiro |
 | ~~0xD200~~ | `0x9207` step | `0xD200` | i8 ±1 | ❌ aceito (RSP_OK) mas **sem efeito visível** (33 steps testados) — função desconhecida; NÃO é o ângulo |
 | ~~Set absoluto de ISO~~ | `0x9205` | `0xD21E` | u32 | ❌ **NÃO funciona p/ ISO**: aceito (RSP_OK) mas a câmera clampa no máx (32000) ou cai em AUTO (0xFFFFFF). Os corpos novos ajustam POR PASSO via 0x9207 |
@@ -141,6 +155,15 @@ ou "ISO flex em 800". **`0x9202` decodificado (2026-07-09)**: anuncia **25 props
 `0x500C`, `0xD200`, `0xD21F`** (não retornadas pelo dump → provavelmente desabilitadas
 no modo atual; candidatas a fps/EI — investigar por que não aparecem, ex. habilitar
 por modo de câmera ou ler via `0x1015`).
+
+**🎥 DESCOBERTA (2026-07-10): stream de Live View por HTTP.** O blob v300 contém a
+prop **`0xD278` (string)** = **`http://192.168.122.1:60152/liveviewstream?!1234!!a:*:*:*:image/jpeg:...`**
+— a FX30 expõe um **MJPEG sobre HTTP** na porta **60152** (o mesmo mecanismo do app
+oficial). É o caminho certo pro M6: em vez de `GetObject` frame-a-frame por PTP (medido
+~3 fps, ~30KB/frame, gargalo na rede PTP), abrir um socket TCP em `<gw>:60152`, mandar
+`GET /liveviewstream?<query> HTTP/1.1` e ler o multipart MJPEG (boundary + `Content-Type:
+image/jpeg` + `Content-Length` por frame). Isso deve dar fps muito maior. **Próximo passo
+do LV.** A porta/URL vem da prop 0xD278 (ler dinamicamente, não hardcodar).
 
 **SDIO versão 300 (`0x12C`) — explorada e ARQUIVADA (2026-07-10).** A FX30 aceita a
 versão 300 no `0x9202` e aí anuncia **353 props / 55 controls** (vs 25/16 na v200) —

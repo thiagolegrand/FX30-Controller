@@ -332,7 +332,8 @@ void CameraController::handle(Command cmd) {
       _lvMode = !_lvMode;
       _lvFails = 0;
       _lvTriedAltHandle = false;
-      Serial.printf("[lv] Live View: %s\n", _lvMode ? "ON (experimental)" : "OFF");
+      if (!_lvMode) { _lvStream.close(); _lvStreamOk = false; }  // fecha o socket ao sair
+      Serial.printf("[lv] Live View: %s\n", _lvMode ? "ON" : "OFF");
       bool lv = _lvMode;
       _state.update([&](core::CameraSnapshot& s){ s.liveView = lv; });
       break;
@@ -357,8 +358,13 @@ void CameraController::handle(Command cmd) {
 }
 
 void CameraController::lvTick() {
-  // M6 (experimental): GetObject no handle Sony de LV; procura o SOI JPEG
-  // (0xFFD8) no blob (há um preâmbulo proprietário) e desenha escalado.
+  // M6: o caminho HTTP :60152 (net::LiveStream) ENTREGA JPEG mas: (1) o parser
+  // do corpo (HTTP chunked + header de frame Sony) ainda não está pronto e (2)
+  // a churn de um 2º socket TCP derruba a sessão PTP no Wi-Fi Direct. DESLIGADO
+  // até uma sessão dedicada (ver docs/RE_FX30). Por ora, GetObject (estável).
+  if (_lvUseHttp) { /* código do stream preservado em net/LiveStream.h */ }
+
+  // GetObject por PTP (funciona, mas ~3 fps).
   uint32_t tFetch0 = millis();
   ptpip::OpResult r = _cam.fetchLiveViewFrame(sony::SONY_LV_HANDLE);
   uint32_t tFetch = millis() - tFetch0;
@@ -472,27 +478,11 @@ void CameraController::runLoop() {
       refreshStatus();
     }
 
-    // Canal de EVENTOS: drena eventos assíncronos. A FX30 INUNDA com 0xC203
-    // (PropertyChanged sem params, ~5/s) — esses viram só um contador a cada
-    // 10s; qualquer OUTRO evento (ou 0xC203 com params) é logado na hora.
-    if (_link.isConnected()) {
-      uint16_t evCode; uint32_t evP[3];
-      for (int k = 0; k < 8 && _link.pollEvent(evCode, evP); ++k) {
-        if (evCode == 0xC203 && !evP[0] && !evP[1] && !evP[2]) {
-          ++_evtC203;
-        } else {
-          Serial.printf("[evt] 0x%04X p0=%lX p1=%lX p2=%lX  <== INTERESSANTE\n",
-                        evCode, (unsigned long)evP[0], (unsigned long)evP[1],
-                        (unsigned long)evP[2]);
-        }
-      }
-      if (_evtC203 && millis() - _evtSummaryMs > 10000) {
-        Serial.printf("[evt] 0xC203 (PropChanged) x%lu nos ultimos 10s\n",
-                      (unsigned long)_evtC203);
-        _evtC203 = 0;
-        _evtSummaryMs = millis();
-      }
-    }
+    // NOTA: o leitor do canal de eventos (pollEvent) foi REMOVIDO daqui —
+    // causava desalinhamento do canal e crash (bad_alloc no resize) além de só
+    // capturar o flood 0xC203 (ruído). Método mantido em PtpIp p/ RE futura, com
+    // teto de sanidade no recvPacket. Reintroduzir só com leitura atômica de
+    // pacote (header+body sem timeout no meio) e resync.
 
     // RE (0x9202, tecla `p` liga/desliga): emite o ExtDeviceInfo do handshake
     // a cada 10s p/ remontagem offline.

@@ -45,6 +45,11 @@ bool PtpIp::recvPacket(core::ITransport& t, uint32_t& typeOut,
   if (!readN(t, hdr, 8, timeoutMs)) return false;
   uint32_t bodyLen = 0;
   if (!decodeHeader(hdr, 8, typeOut, bodyLen)) return false;
+  // TETO DE SANIDADE: nunca alocar cegamente o tamanho vindo da wire. Um campo
+  // de tamanho grande/desalinhado (visto no canal de eventos) fazia o resize()
+  // pedir MBs -> bad_alloc -> abort() -> reboot (crash-loop de 2026-07-10). Um
+  // pacote PTP-IP legítimo cabe MUITO abaixo disto; acima = erro de framing.
+  if (bodyLen > 512u * 1024u) return false;
   payloadOut.resize(bodyLen);
   if (bodyLen && !readN(t, payloadOut.data(), bodyLen, timeoutMs)) return false;
   return true;

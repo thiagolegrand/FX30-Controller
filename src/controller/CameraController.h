@@ -14,6 +14,7 @@
 #include "hal/Display.h"
 #include "net/WiFiManager.h"
 #include "net/WiFiTransport.h"
+#include "net/LiveStream.h"
 #include "protocol/ptpip/PtpIp.h"
 #include "protocol/sony/SonyCamera.h"
 #include "storage/Store.h"
@@ -82,6 +83,9 @@ private:
   uint32_t _lvWindowMs = 0;
   uint32_t _lvFetchMs = 0;         // tempo acumulado de fetch (gargalo?)
   uint32_t _lvDrawMs = 0;          // tempo acumulado de decode+draw
+  net::LiveStream _lvStream;       // stream HTTP dedicado (porta 60152)
+  bool     _lvStreamOk = false;    // stream aberto e entregando frames
+  bool     _lvUseHttp = false;     // LV via HTTP DESLIGADO (instabiliza PTP; RE futura)
   uint32_t _evtC203 = 0;           // contador do flood de PropertyChanged
   uint32_t _evtSummaryMs = 0;
 
