@@ -92,12 +92,16 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   uint32_t h = 2166136261u;
   auto mix = [&](uint32_t v) { h = (h ^ v) * 16777619u; };
   auto mixStr = [&](const String& str) { for (char c : str) mix(uint8_t(c)); };
-  mix(uint32_t(s.phase)); mix(g_uiProps); mix(g_help); mix(s.recording); mix(uint32_t(s.battery));
+  mix(uint32_t(s.phase)); mix(g_uiProps); mix(g_help); mix(s.recording);
   mix(g_setup.active); mix(g_setup.field); mixStr(g_setup.ssid); mixStr(g_setup.pass);
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
-  for (uint8_t i = 0; i < s.propCount; ++i) {
-    mix(s.props[i].code); mix(s.props[i].value); mix(s.props[i].changed);
-  }
+  // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
+  // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.
+  mix(s.battery < 0 ? 0u : uint32_t(s.battery / 10));
+  // Props só disparam repaint NA tela de props (senão os valores ao vivo da
+  // câmera repintavam a tela principal a cada poll de status).
+  if (g_uiProps)
+    for (uint8_t i = 0; i < s.propCount; ++i) { mix(s.props[i].value); mix(s.props[i].changed); }
   if (s.recording) mix((millis() - s.recStartMs) / 1000);  // tick do cronômetro
   return h;
 }
