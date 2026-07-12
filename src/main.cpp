@@ -278,6 +278,8 @@ static void onKey(char c) {
               uiToast("AF (0xD2C1)...");   break;
     case 's': g_queue.post(core::Command::SHUTTER);
               uiToast("still (0xD2C2)...");break;
+    case '3': g_queue.post(core::Command::SDIO_VER_TOGGLE);   // experimental v200<->v300
+              uiToast("SDIO v200<->v300 (RE)"); break;
     default: break;
   }
 }

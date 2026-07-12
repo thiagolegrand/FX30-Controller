@@ -30,6 +30,7 @@ enum class Command : uint8_t {
   WB_UP,          // WB Kelvin +100 (0xD20F via 0x9205, absoluto)
   WB_DOWN,        // WB Kelvin -100
   LV_TOGGLE,      // M6: liga/desliga Live View (experimental)
+  SDIO_VER_TOGGLE,// experimental: alterna handshake SDIO v200<->v300 e reconecta
 };
 
 class CommandQueue {

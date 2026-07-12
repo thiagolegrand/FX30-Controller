@@ -136,6 +136,12 @@ public:
   // step/controlDevice para saber se a câmera anuncia aquele code.
   const ExtDeviceInfo& extInfo() const { return _extInfo; }
 
+  // Versão do protocolo SDIO negociada no handshake (0x9202). Default v200
+  // (0x00C8). Experimental: 0x012C (v300) anuncia 353 props / 55 controls —
+  // destrava FPS/formato/áudio/codec (ver docs/RE_FX30_v300.md).
+  void     setSdioVersion(uint16_t v) { _sdioVersion = v; }
+  uint16_t sdioVersion() const { return _sdioVersion; }
+
   // GetDeviceInfo padrão (funciona mesmo sem o 2º handshake) — smoke test.
   ptp::DeviceInfo getDeviceInfo();
 
@@ -182,6 +188,7 @@ private:
   ptpip::PtpIp& _link;
   bool _recording   = false;
   bool _handshakeOk = false;
+  uint16_t _sdioVersion = 0x00C8;       // v200 (seguro); 0x012C = v300 (experimental)
   std::vector<uint8_t> _extDeviceInfo;  // blob cru do 0x9202 (ver getter)
   ExtDeviceInfo _extInfo;               // 0x9202 decodificado
 };

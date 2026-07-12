@@ -39,7 +39,7 @@ bool SonyCamera::sonyConnectHandshake() {
   // mais props/controls (353/55 vs 25/16), MAS muda o layout do 0x9209 (ENUM
   // vira lista DUPLA + irregularidades) e quebra o parser. O v200 já traz tudo
   // que usamos (inclusive REC 0xD2C8). Blob v300 salvo em docs p/ RE futura.
-  ptpip::OpResult ext = _link.transact(SDIO_GET_EXT_DEVICE_INFO, {0x00C8}, {}, /*wantData=*/true);
+  ptpip::OpResult ext = _link.transact(SDIO_GET_EXT_DEVICE_INFO, {_sdioVersion}, {}, /*wantData=*/true);
   if (!ext.ok) return false;
   _extDeviceInfo = ext.data;  // cru (RE) + decodificado (capacidades)
   _extInfo = parseExtDeviceInfo(ext.data);

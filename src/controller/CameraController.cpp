@@ -362,6 +362,18 @@ void CameraController::handle(Command cmd) {
       break;
     }
 
+    case Command::SDIO_VER_TOGGLE: {
+      // Experimental: alterna o handshake SDIO v200<->v300 e força reconexão.
+      // v300 (0x012C) anuncia 353 props / 55 controls (FPS/formato/áudio/codec);
+      // se destabilizar, alternar de volta pra v200 restaura o fluxo conhecido.
+      uint16_t nv = (_cam.sdioVersion() == 0x00C8) ? 0x012C : 0x00C8;
+      _cam.setSdioVersion(nv);
+      Serial.printf("[ctrl] SDIO version -> 0x%04X (%s); reconectando...\n",
+                    nv, nv == 0x012C ? "v300 EXPERIMENTAL" : "v200");
+      _link.close();   // próximo laço reconecta com a nova versão
+      break;
+    }
+
     case Command::CONNECT:
     case Command::NONE:
     default:
