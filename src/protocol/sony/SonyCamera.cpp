@@ -162,7 +162,11 @@ ExtDeviceInfo parseExtDeviceInfo(const std::vector<uint8_t>& blob) {
   return info;
 }
 
-std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob) {
+std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool doubledEnum) {
+  // doubledEnum: no protocolo SDIO v300 (version 0x012C) o ENUM é DOBRADO — a
+  // lista {u16 count + count×valor} aparece DUAS vezes (idênticas nas amostras).
+  // No v200 (0x00C8, que o firmware usa hoje) é simples. RANGE é simples em ambos.
+  // Ver docs/RE_FX30_v300.md. Sem isso, o parser desalinha no 2º prop do v300.
   std::vector<ExtProp> out;
   ptp::PtpReader r(blob.data(), blob.size());
   uint64_t count = r.u64();
@@ -178,8 +182,11 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob) {
     if (form == ptp::FORM_RANGE) {
       r.value(p.type); r.value(p.type); r.value(p.type);   // min/max/step
     } else if (form == ptp::FORM_ENUM) {
-      uint16_t n = r.u16();
-      for (uint16_t k = 0; k < n && r.ok(); ++k) r.value(p.type);
+      const int reps = doubledEnum ? 2 : 1;
+      for (int rep = 0; rep < reps && r.ok(); ++rep) {
+        uint16_t n = r.u16();
+        for (uint16_t k = 0; k < n && r.ok(); ++k) r.value(p.type);
+      }
     }
     if (!r.ok()) break;         // truncou no meio: descarta prop parcial
     out.push_back(p);

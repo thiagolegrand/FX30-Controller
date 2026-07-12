@@ -67,8 +67,20 @@ PtpValue PtpReader::value(uint16_t dt) {
     case DT_UINT64: v.i = int64_t(u64()); break;   // guardado como int64 (bits preservados)
     case DT_STR:    v.s = str(); v.isStr = true; break;
     default:
-      // Tipos array/128-bit não são lidos aqui (TODO se surgirem em props FX30).
-      _ok = false;
+      // Arrays AINT8..AUINT32 (0x4001..0x4006): u32 count + count×elem. Surgem no
+      // dump v300 (ex. curvas/tabelas). Pulamos preservando alinhamento (guardamos
+      // o count em .i) — sem isso o parser morre no 1º array e perde o resto.
+      if ((dt & 0xF000) == 0x4000) {
+        static const uint8_t esz[8] = {0,1,1,2,2,4,4,0};  // por (dt & 0x0F)
+        uint8_t es = esz[dt & 0x07];
+        uint32_t count = u32();
+        if (es && need(size_t(count) * es)) _off += size_t(count) * es;
+        else _ok = false;
+        v.i = count;
+      } else {
+        // 128-bit e outros ainda não mapeados: falha controlada.
+        _ok = false;
+      }
       break;
   }
   return v;

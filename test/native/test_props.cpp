@@ -186,10 +186,45 @@ static void test_fx30_real_ext_device_info() {
   CHECK(!sony::parseExtDeviceInfo(t).valid);
 }
 
+// ---- REGRESSÃO do parser v300 (ENUM DOBRADO) contra o blob real ------------
+static void test_fx30_real_props_dump_v300() {
+  TEST_GROUP("real/fx30_props_dump_0x9209_v300");
+  std::vector<uint8_t> blob = nativetest::fx30PropsDumpV300();
+
+  // Com doubledEnum=TRUE (v300): o parser atravessa o run inicial de props. Sem
+  // isso o ENUM dobrado desalinharia no 2º prop. (Para no 1º tipo ainda não
+  // mapeado ~prop 56; suficiente p/ destravar as props de vídeo iniciais.)
+  std::vector<sony::ExtProp> v3 = sony::parseAllExtProps(blob, /*doubledEnum=*/true);
+  CHECK(v3.size() >= 50);
+
+  // Valores confirmados pelo decode offline (docs/RE_FX30_v300.md):
+  const sony::ExtProp* wbMode = sony::findExtProp(v3, 0x5005);
+  CHECK(wbMode != nullptr);
+  if (wbMode) CHECK_EQ_INT(wbMode->current.i, 32786);
+  const sony::ExtProp* focus = sony::findExtProp(v3, 0x500A);   // só existe se o
+  CHECK(focus != nullptr);                                       // enum dobrado do
+  if (focus) CHECK_EQ_INT(focus->current.i, 32772);              // 0x5005 foi consumido
+  const sony::ExtProp* wbK = sony::findExtProp(v3, 0xD20F);
+  CHECK(wbK != nullptr);
+  if (wbK) CHECK_EQ_INT(wbK->current.i, 5500);                  // 5500K (RANGE)
+  const sony::ExtProp* sh = sony::findExtProp(v3, 0xD20D);
+  CHECK(sh != nullptr);
+  if (sh) CHECK_EQ_INT(uint32_t(sh->current.i), 65616u);        // 0x10050 = 1/80
+
+  // Contraprova: com doubledEnum=FALSE (modo v200) o MESMO blob desincroniza
+  // logo após o 1º prop -> 0x500A/0xD20F NÃO são encontrados. Prova que o
+  // tratamento do ENUM dobrado é o que faz o v300 funcionar.
+  std::vector<sony::ExtProp> v2 = sony::parseAllExtProps(blob, /*doubledEnum=*/false);
+  CHECK(v2.size() < v3.size());
+  CHECK(sony::findExtProp(v2, 0x500A) == nullptr);
+  CHECK(sony::findExtProp(v2, 0xD20F) == nullptr);
+}
+
 void run_prop_tests() {
   test_value_roundtrip();
   test_prop_desc_value_over_mock();
   test_sony_ext_props();
   test_fx30_real_props_dump();
   test_fx30_real_ext_device_info();
+  test_fx30_real_props_dump_v300();
 }

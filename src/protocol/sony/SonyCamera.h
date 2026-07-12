@@ -108,7 +108,9 @@ struct ExtProp {
 // Parseia o blob do 0x9209. Formato Sony (validado na FX30): u64 count + por
 // prop {code(2) type(2) getSet(1) isEnabled(1) default(val) current(val)
 // formFlag(1) form}. Robusto a truncamento (PtpReader com bounds-check).
-std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob);
+// doubledEnum=true p/ o protocolo v300 (0x012C), onde o ENUM vem em dobro.
+std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob,
+                                      bool doubledEnum = false);
 
 // Acha uma prop por código (nullptr se ausente).
 const ExtProp* findExtProp(const std::vector<ExtProp>& v, uint16_t code);

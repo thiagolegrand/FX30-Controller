@@ -165,7 +165,11 @@ void CameraController::refreshStatus() {
   // e publica formatado no AppState. Falha na leitura = link caiu -> reconecta.
   ptpip::OpResult r = _cam.dumpAllProps();
   if (!r.ok) { _link.close(); return; }
-  std::vector<sony::ExtProp> props = sony::parseAllExtProps(r.data);
+  // v300 (version 0x012C) dobra o ENUM no 0x9209; v200 (0x00C8) não. O firmware
+  // negocia v200 hoje, então isto é false — mas fica pronto p/ quando negociarmos
+  // v300 (destrava FPS/formato/áudio/codec). Ver docs/RE_FX30_v300.md.
+  const bool v300 = _cam.extInfo().version >= 0x012C;
+  std::vector<sony::ExtProp> props = sony::parseAllExtProps(r.data, v300);
 
   String iris = "--", sh = "--", wb = "--", iso = "--";
   char buf[16];
