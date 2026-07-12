@@ -50,21 +50,33 @@ bool CameraController::connectFlow() {
   }
 
   // ---- 3) Handshake PTP-IP (com retry só no socket) ------------------------
-  // A câmera pode levar ~1 s para subir o listener 15740 após associar. Um
-  // "cmd:socket" transitório merece retry; já "cmd:init-ack-timeout" (típico de
-  // Autent. Acesso = ON, canal cifrado) NÃO melhora repetindo — falha na hora.
+  // Depois que o Wi-Fi associa, a FX30 ainda leva VÁRIOS segundos para subir o
+  // listener 15740. Enquanto ele não sobe, o TCP volta "connection refused" na
+  // hora -> "cmd:socket" (transitório): merece esperar. Já "cmd:init-ack-timeout"
+  // (típico de Autent. Acesso = ON, canal cifrado) NÃO melhora repetindo.
+  // ANTES: 4×400ms ≈ 1,6s — curto demais, dava a tela de ERRO e só reconectava
+  //   no ciclo seguinte do runLoop ("deu erro de socket, mas depois conectou").
+  // AGORA: orçamento de ~15s tentando a cada 500ms, mostrando o progresso na
+  //   tela (fase CONNECT, não ERRO) — a conexão sobe sem nenhum erro aparecer.
   _state.update([](core::CameraSnapshot& s){ s.phase = Phase::CONNECT; s.status = "PTP-IP..."; });
-  const int kAttempts = 4;
+  const uint32_t kSocketBudgetMs = 15000;
+  const uint32_t tStart = millis();
   bool linked = false;
-  for (int i = 1; i <= kAttempts; ++i) {
+  int attempt = 0;
+  for (;;) {
+    ++attempt;
     // toString() vive até o fim da expressão -> ponteiro válido durante connect().
     linked = _link.connect(cam.toString().c_str(), _guid, _hostName.c_str());
     if (linked) break;
     const char* err = _link.lastError();
-    Serial.printf("[net] PTP-IP tentativa %d/%d falhou em %s:15740 (lastError=%s)\n",
-                  i, kAttempts, cam.toString().c_str(), err);
-    if (strcmp(err, "cmd:socket") != 0) break;  // não-transitório: não insista
-    delay(400);
+    Serial.printf("[net] PTP-IP tentativa %d falhou em %s:15740 (lastError=%s)\n",
+                  attempt, cam.toString().c_str(), err);
+    if (strcmp(err, "cmd:socket") != 0) break;          // não-transitório: não insista
+    if (millis() - tStart > kSocketBudgetMs) break;     // desiste após o orçamento
+    // Feedback na tela: o usuário vê que está trabalhando (não travou nem deu erro).
+    String st = String("Aguardando camera... ") + (millis() - tStart) / 1000 + "s";
+    _state.update([st](core::CameraSnapshot& s){ s.status = st; });
+    delay(500);
   }
   if (!linked) {
     const char* err = _link.lastError();
