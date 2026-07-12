@@ -49,53 +49,60 @@ bool CameraController::connectFlow() {
     return false;
   }
 
-  // ---- 3) Handshake PTP-IP (com retry só no socket) ------------------------
-  // Depois que o Wi-Fi associa, a FX30 ainda leva VÁRIOS segundos para subir o
-  // listener 15740. Enquanto ele não sobe, o TCP volta "connection refused" na
-  // hora -> "cmd:socket" (transitório): merece esperar. Já "cmd:init-ack-timeout"
-  // (típico de Autent. Acesso = ON, canal cifrado) NÃO melhora repetindo.
-  // ANTES: 4×400ms ≈ 1,6s — curto demais, dava a tela de ERRO e só reconectava
-  //   no ciclo seguinte do runLoop ("deu erro de socket, mas depois conectou").
-  // AGORA: orçamento de ~15s tentando a cada 500ms, mostrando o progresso na
-  //   tela (fase CONNECT, não ERRO) — a conexão sobe sem nenhum erro aparecer.
+  // ---- 3) Warm-up: PTP-IP connect + OpenSession numa só janela de retry -----
+  // Depois que o Wi-Fi associa, a FX30 leva VÁRIOS segundos p/ subir os serviços
+  // (listener 15740 e sessão PTP). Nesse meio-tempo QUALQUER etapa do warm-up
+  // pode falhar transitoriamente: o socket (cmd:socket), o InitCommandAck
+  // (cmd:init-ack), o canal de evento (evt:*) OU o OpenSession logo em seguida.
+  // Histórico do bug "deu cmd erro de socket, mas depois conectou":
+  //   v1: retry só de cmd:socket, 4×400ms ≈ 1,6s -> curto; dava ERRO e reconectava
+  //       no ciclo seguinte do runLoop.
+  //   v2: só cmd:socket, orçamento 15s -> quando o erro virava init-ack/OpenSession
+  //       (o socket já subia), a tela de ERRO ainda aparecia.
+  //   v3 (aqui): insiste em QUALQUER falha (connect + OpenSession) até o orçamento,
+  //       mostrando "Aguardando camera... Ns" (fase CONNECT, nunca ERRO durante o
+  //       warm-up). Só depois do orçamento é que mostra ERRO — e Autent. Acesso=ON
+  //       (init-ack persistente) continua sendo detectado, com a dica no Serial.
   _state.update([](core::CameraSnapshot& s){ s.phase = Phase::CONNECT; s.status = "PTP-IP..."; });
-  const uint32_t kSocketBudgetMs = 15000;
+  const uint32_t kBudgetMs = 20000;   // janela total de warm-up
+  const uint32_t kPerTryMs = 2500;    // timeout curto por tentativa (cabe várias)
   const uint32_t tStart = millis();
-  bool linked = false;
+  bool ready = false;
   int attempt = 0;
-  for (;;) {
+  const char* lastWhy = "sem tentativa";
+  while (millis() - tStart <= kBudgetMs) {
     ++attempt;
     // toString() vive até o fim da expressão -> ponteiro válido durante connect().
-    linked = _link.connect(cam.toString().c_str(), _guid, _hostName.c_str());
-    if (linked) break;
-    const char* err = _link.lastError();
-    Serial.printf("[net] PTP-IP tentativa %d falhou em %s:15740 (lastError=%s)\n",
-                  attempt, cam.toString().c_str(), err);
-    if (strcmp(err, "cmd:socket") != 0) break;          // não-transitório: não insista
-    if (millis() - tStart > kSocketBudgetMs) break;     // desiste após o orçamento
-    // Feedback na tela: o usuário vê que está trabalhando (não travou nem deu erro).
+    if (!_link.connect(cam.toString().c_str(), _guid, _hostName.c_str(), 15740, kPerTryMs)) {
+      lastWhy = _link.lastError();
+    } else if (!_cam.begin()) {          // OpenSession (+ handshake SDIO interno)
+      lastWhy = "OpenSession";
+      _link.close();                     // derruba p/ retomar do zero na próxima
+    } else {
+      ready = true; break;               // link + sessão de pé
+    }
+    Serial.printf("[net] warm-up tentativa %d falhou (%s, t=%lums)\n",
+                  attempt, lastWhy, (unsigned long)(millis() - tStart));
     String st = String("Aguardando camera... ") + (millis() - tStart) / 1000 + "s";
     _state.update([st](core::CameraSnapshot& s){ s.status = st; });
-    delay(500);
+    delay(400);
   }
-  if (!linked) {
-    const char* err = _link.lastError();
-    if (strncmp(err, "cmd:init-ack", 12) == 0)
+  if (!ready) {
+    if (strncmp(lastWhy, "cmd:init-ack", 12) == 0)
       Serial.println("[net] DICA: canal aberto mas sem InitCommandAck → provável Autent. Acesso = ON. Desligue em Rede→Opções.");
-    _state.update([this](core::CameraSnapshot& s){
+    Serial.printf("[net] FALHA warm-up após %d tentativas (%lums): %s\n",
+                  attempt, (unsigned long)(millis() - tStart), lastWhy);
+    String why = lastWhy;
+    _state.update([why](core::CameraSnapshot& s){
       s.phase = Phase::ERROR;
-      s.status = String("Falha PTP-IP: ") + _link.lastError();
+      s.status = String("Falha conexao: ") + why;
     });
     return false;
   }
-  Serial.printf("[net] PTP-IP OK  connNumber=%u\n", (unsigned)_link.connectionNumber());
+  Serial.printf("[net] PTP-IP + OpenSession OK  connNumber=%u (%d tentativa(s), %lums)\n",
+                (unsigned)_link.connectionNumber(), attempt, (unsigned long)(millis() - tStart));
 
-  // ---- 4) OpenSession + 2º handshake Sony (SDIO) ---------------------------
-  if (!_cam.begin()) {
-    Serial.println("[net] FALHA: OpenSession recusada.");
-    _state.update([](core::CameraSnapshot& s){ s.phase = Phase::ERROR; s.status = "OpenSession falhou"; });
-    return false;
-  }
+  // ---- 4) Handshake Sony (SDIO) — informativo, não-fatal -------------------
   const bool hs = _cam.handshakeOk();
   Serial.printf("[net] SDIO handshake: %s\n",
                 hs ? "OK — câmera liberou props/controle"
