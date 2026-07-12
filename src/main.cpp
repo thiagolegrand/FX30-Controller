@@ -49,6 +49,14 @@ static uint32_t g_toastMs = 0;   // quando o último toast foi mostrado
 static bool g_uiProps = false;   // tela do browser de props (tecla m)
 static bool g_help = false;      // tela de ajuda (tecla ?)
 
+// ---- Tela de INICIO (menu principal) ---------------------------------------
+// Boot cai aqui: Conectar / Configuracoes / Sobre. A tecla ` volta pra cá de
+// qualquer lugar (app, config, picker, sobre) — e daqui, ` fecha (volta ao app).
+enum HomeMode { HOME_OFF, HOME_MENU, HOME_ABOUT };
+static HomeMode g_home = HOME_MENU;
+static int  g_homeSel = 0;
+static bool g_settingsFromHome = false;   // config aberta pelo menu inicial?
+
 // ---- Picker de Wi-Fi (menu de conexão inicial) -----------------------------
 // Escaneia as redes, o usuário SELECIONA da lista, e a senha é lembrada por SSID
 // (NVS). Rede já conectada antes -> conecta direto (sem redigitar a senha).
@@ -111,6 +119,7 @@ static void pickerCommit(const String& ssid, const String& pass) {
 
 // Uma tecla no picker: LIST (navega/seleciona), PASS/TYPESSID (digita).
 static void pickerKey(char c) {
+  if (c == '`') { g_pk.mode = PK_OFF; g_home = HOME_MENU; g_lastSig = 0; return; }  // cancela -> inicio
   if (g_pk.mode == PK_LIST && !g_pk.items.empty()) {
     int N = int(g_pk.items.size());
     if (c == ';')      g_pk.sel = (g_pk.sel + N - 1) % N;
@@ -172,6 +181,24 @@ static void settingsKey(char c) {
   } else if (c == 'e' || c == '`') {                                  // sair + salvar
     g_store.saveSettings(g_settings);
     g_settingsMode = false;
+    if (g_settingsFromHome) { g_settingsFromHome = false; g_home = HOME_MENU; }
+  }
+  g_lastSig = 0;
+}
+
+// Uma tecla na tela de INICIO: ;/. move, Enter seleciona, ` fecha (volta ao app).
+static void homeKey(char c) {
+  const int N = 3;
+  if (c == ';')      g_homeSel = (g_homeSel + N - 1) % N;
+  else if (c == '.') g_homeSel = (g_homeSel + 1) % N;
+  else if (c == '`') g_home = HOME_OFF;                     // fecha o menu
+  else if (c == '\r') {
+    switch (g_homeSel) {
+      case 0: g_home = HOME_OFF; pickerEnter();                              break;  // CONECTAR
+      case 1: g_home = HOME_OFF; g_settingsFromHome = true;
+              g_settingsMode = true; g_settingsSel = 0;                      break;  // CONFIGURACOES
+      case 2: g_home = HOME_ABOUT;                                          break;  // SOBRE
+    }
   }
   g_lastSig = 0;
 }
@@ -187,6 +214,7 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   mix(g_settings.accentIdx); mix(g_settings.sleepIdx); mixStr(s.model); mixStr(s.firmware);
   mix(g_pk.mode); mix(g_pk.sel); mixStr(g_pk.chosen); mixStr(g_pk.pass); mixStr(g_pk.typed);
   mix(g_pk.items.size());
+  mix(g_home); mix(g_homeSel);
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
   // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.
@@ -250,8 +278,6 @@ static void onKey(char c) {
               uiToast("AF (0xD2C1)...");   break;
     case 's': g_queue.post(core::Command::SHUTTER);
               uiToast("still (0xD2C2)...");break;
-    case '`': g_queue.post(core::Command::CONNECT);
-              uiToast("reconectando...");  break;
     default: break;
   }
 }
@@ -261,6 +287,9 @@ static void render(const core::CameraSnapshot& s) {
   // M6: em Live View a task de REDE desenha os frames; a UI não toca no
   // display (evita corrida). Teclas continuam funcionando (g = sair).
   if (s.liveView) return;
+
+  if (g_home == HOME_MENU)  { g_screen.drawHome(g_homeSel); return; }
+  if (g_home == HOME_ABOUT) { g_screen.drawAbout();         return; }
 
   if (g_pk.mode == PK_SCAN || g_pk.mode == PK_LIST) {
     g_screen.drawWifiList(g_pk.items, g_pk.sel, g_pk.mode == PK_SCAN); return;
@@ -294,7 +323,7 @@ void setup() {
   Serial.setTxBufferSize(2048);   // segura o blob do [dump] sem descartar TX
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n[boot] FX30 Controller v2.0 — monitor serial 115200 (logs [net]/[stat]/[ctrl]).");
+  Serial.println("\n[boot] FX30 Controller v2.2 — monitor serial 115200 (logs [net]/[stat]/[ctrl]).");
   g_disp.begin();
   makeGuid();
 
@@ -311,15 +340,17 @@ void setup() {
   xTaskCreatePinnedToCore(controller::CameraController::taskEntry, "net",
                           8192, &g_ctrl, 5, nullptr, 0);
 
-  // Menu de conexão INICIAL sempre no boot: escaneia as redes, você seleciona,
-  // e a senha das redes já usadas fica lembrada (Enter conecta na hora). Se o
-  // NVS estiver vazio mas o build trouxe credenciais reais, semeia-as na lista
-  // (aparecem no menu, pré-selecionadas).
+  // Semeia as credenciais do build na lista de redes conhecidas se o NVS ainda
+  // estiver vazio (aparecem no picker, pré-selecionadas, senha lembrada).
   String ssid, pass;
   if (!g_store.loadWifi(ssid, pass) && !isPlaceholderSsid(CAM_SSID)) {
     g_store.saveWifi(CAM_SSID, CAM_PASS);
   }
-  pickerEnter();
+
+  // Boot na TELA DE INICIO: Conectar / Configuracoes / Sobre. A rede nasce
+  // ociosa; só conecta quando o usuário escolher "Conectar".
+  g_home = HOME_MENU;
+  g_homeSel = 0;
 }
 
 void loop() {
@@ -334,11 +365,17 @@ void loop() {
       g_asleep = false;
       g_disp.setBrightnessPct(g_settings.brightness);
       g_lastSig = 0;
-    } else if (g_pk.mode != PK_OFF) pickerKey(c);
-    else if (g_settingsMode)     settingsKey(c);
-    else if (c == '?')         { g_help = !g_help; g_lastSig = 0; }
-    else if (g_help)           { g_help = false; g_lastSig = 0; }
-    else                       { onKey(c); g_toastMs = millis(); }
+    } else if (g_home == HOME_ABOUT) { g_home = HOME_MENU; g_lastSig = 0; }  // Sobre: tecla volta
+    else if (g_home == HOME_MENU)  homeKey(c);
+    else if (g_pk.mode != PK_OFF)  pickerKey(c);
+    else if (g_settingsMode)       settingsKey(c);
+    else if (c == '?')           { g_help = !g_help; g_lastSig = 0; }
+    else if (g_help)             { g_help = false; g_lastSig = 0; }
+    else if (c == '`')           {                       // volta pra tela de inicio
+      if (g_state.snapshot().liveView) g_queue.post(core::Command::LV_TOGGLE);
+      g_home = HOME_MENU; g_homeSel = 0; g_lastSig = 0;
+    }
+    else                         { onKey(c); g_toastMs = millis(); }
   }
 
   // Tela de descanso: após o tempo configurado sem tecla, apaga o backlight

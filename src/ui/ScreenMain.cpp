@@ -39,7 +39,7 @@ void ScreenMain::drawError(const String& msg) {
   d.setCursor(6, 34); d.print(msg);
   d.setTextColor(DIM, BG);
   d.setCursor(6, 64); d.print("Verifique SSID/senha e Wi-Fi");
-  d.setCursor(6, 78); d.print("Direct. Tecla ` = retry");
+  d.setCursor(6, 78); d.print("Direct. Tecla ` = tela de inicio");
 }
 
 void ScreenMain::drawMain(const core::CameraSnapshot& s) {
@@ -177,6 +177,53 @@ void ScreenMain::drawWifiList(const std::vector<String>& items, int sel, bool sc
   d.print("Enter=conectar  k=digitar SSID");
 }
 
+void ScreenMain::drawHome(int sel) {
+  // Tela de INICIO (menu principal): Conectar / Configuracoes / Sobre.
+  // Fonte grande p/ leitura à distância; item selecionado com faixa ACCENT.
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 16, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 4); d.print("SONY FX30 CONTROLLER");
+
+  const char* items[3] = { "Conectar", "Configuracoes", "Sobre" };
+  int y = 32;
+  for (int i = 0; i < 3; ++i) {
+    bool s = (i == sel);
+    if (s) d.fillRect(0, y - 3, d.width(), 22, BAR);
+    d.setTextSize(2);
+    d.setTextColor(s ? ACCENT : TXT, s ? BAR : BG);
+    d.setCursor(12, y); d.print(items[i]);
+    y += 26;
+  }
+  d.setTextSize(1);
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 12);
+  d.print(";/. mover   Enter: selecionar");
+}
+
+void ScreenMain::drawAbout() {
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 16, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 4); d.print("SOBRE");
+
+  d.setTextSize(2);
+  d.setTextColor(TXT, BG);
+  d.setCursor(6, 22); d.print("FX30 Controller");
+  d.setTextSize(1);
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(6, 44); d.print("v2.2  -  M5Cardputer ADV (ESP32-S3)");
+  d.setTextColor(DIM, BG);
+  d.setCursor(6, 60); d.print("Controle da Sony FX30 (ILME-FX30)");
+  d.setCursor(6, 72); d.print("via Wi-Fi Direct + PTP-IP (15740).");
+  d.setCursor(6, 86); d.print("REC/AF/ISO/Shutter/Iris/WB/LiveView.");
+  d.setCursor(6, 100); d.print("Tecla ? = mapa de teclas.");
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 12); d.print("` = voltar ao inicio");
+}
+
 void ScreenMain::drawHelp() {
   auto& d = _d.gfx();
   d.fillScreen(BG);
@@ -188,7 +235,7 @@ void ScreenMain::drawHelp() {
     {"d/f", "Iris +/- (abre/fecha)"}, {"w/q", "WB Kelvin +/-"},
     {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
     {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"}, {"h", "Dump props"},
-    {"`", "Reconectar"},
+    {"`", "Tela de inicio (Conectar/Sobre)"},
   };
   int y = 18;
   for (auto& r : rows) {

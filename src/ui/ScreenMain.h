@@ -21,6 +21,8 @@ public:
   void drawProps(const core::CameraSnapshot& s);  // browser de props (tecla m)
   void drawSetup(const String& ssid, const String& pass, int field);  // senha Wi-Fi
   void drawWifiList(const std::vector<String>& items, int sel, bool scanning);
+  void drawHome(int sel);                          // tela de inicio (Conectar/Config/Sobre)
+  void drawAbout();                                // tela "Sobre"
   void drawHelp();                                 // mapa de teclas (tecla ?)
   void drawSettings(const core::Settings& st, int sel, const core::CameraSnapshot& s);
   void toast(const char* msg);
