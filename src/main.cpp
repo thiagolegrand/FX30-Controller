@@ -73,6 +73,41 @@ static void commitWifiSetup() {
   g_lastSig = 0;
 }
 
+// ---- Configurações (menu) + tela de descanso -------------------------------
+static core::Settings g_settings;
+static bool  g_settingsMode = false;
+static int   g_settingsSel = 0;
+static uint32_t g_lastActivityMs = 0;   // p/ o temporizador de descanso
+static bool  g_asleep = false;          // tela de descanso ativa (backlight off)
+
+static void applySettings() {
+  g_disp.setBrightnessPct(g_settings.brightness);
+  hal::color::ACCENT = g_settings.accentColor();
+  g_lastSig = 0;                         // força repaint com a cor nova
+}
+
+// Uma tecla no menu de configurações: ;/. move, ,// ajusta, e/` sai (salva).
+static void settingsKey(char c) {
+  const int N = 5;
+  if (c == ';')        g_settingsSel = (g_settingsSel + N - 1) % N;   // cima
+  else if (c == '.')   g_settingsSel = (g_settingsSel + 1) % N;       // baixo
+  else if (c == ',' || c == '/') {                                    // esq/dir
+    int dir = (c == '/') ? +1 : -1;
+    switch (g_settingsSel) {
+      case 0: g_settings.brightness = uint8_t(constrain(g_settings.brightness + dir * 10, 10, 100));
+              g_disp.setBrightnessPct(g_settings.brightness); break;
+      case 1: g_settings.accentIdx = uint8_t((g_settings.accentIdx + core::kAccentCount + dir) % core::kAccentCount);
+              hal::color::ACCENT = g_settings.accentColor(); break;
+      case 2: g_settings.sleepIdx = uint8_t((g_settings.sleepIdx + core::kSleepCount + dir) % core::kSleepCount); break;
+      default: break;   // frame rate / conexão = read-only
+    }
+  } else if (c == 'e' || c == '`') {                                  // sair + salvar
+    g_store.saveSettings(g_settings);
+    g_settingsMode = false;
+  }
+  g_lastSig = 0;
+}
+
 // Uma tecla no modo setup: digita nos campos, Enter avança/salva, Backspace apaga.
 static void setupKey(char c) {
   String& f = (g_setup.field == 0) ? g_setup.ssid : g_setup.pass;
@@ -93,6 +128,8 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   auto mix = [&](uint32_t v) { h = (h ^ v) * 16777619u; };
   auto mixStr = [&](const String& str) { for (char c : str) mix(uint8_t(c)); };
   mix(uint32_t(s.phase)); mix(g_uiProps); mix(g_help); mix(s.recording);
+  mix(g_settingsMode); mix(g_settingsSel); mix(g_settings.brightness);
+  mix(g_settings.accentIdx); mix(g_settings.sleepIdx); mixStr(s.model); mixStr(s.firmware);
   mix(g_setup.active); mix(g_setup.field); mixStr(g_setup.ssid); mixStr(g_setup.pass);
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
@@ -140,6 +177,7 @@ static void onKey(char c) {
               uiToast("IRIS +1 (fecha)"); break;
     case 'f': g_queue.post(core::Command::IRIS_DOWN);
               uiToast("IRIS -1 (abre)");  break;
+    case 'e': g_settingsMode = true; g_settingsSel = 0; g_lastSig = 0; break;  // menu config
     case 'k': enterWifiSetup(String(""), String(""));  // reconfigurar Wi-Fi
               break;
     case 'p': g_queue.post(core::Command::RE_TOGGLE);
@@ -169,8 +207,9 @@ static void render(const core::CameraSnapshot& s) {
   // display (evita corrida). Teclas continuam funcionando (g = sair).
   if (s.liveView) return;
 
-  if (g_setup.active) { g_screen.drawSetup(g_setup.ssid, g_setup.pass, g_setup.field); return; }
-  if (g_help)         { g_screen.drawHelp(); return; }
+  if (g_setup.active)    { g_screen.drawSetup(g_setup.ssid, g_setup.pass, g_setup.field); return; }
+  if (g_settingsMode)    { g_screen.drawSettings(g_settings, g_settingsSel, s); return; }
+  if (g_help)            { g_screen.drawHelp(); return; }
 
   switch (s.phase) {
     case core::Phase::BOOT:
@@ -203,6 +242,9 @@ void setup() {
   g_state.begin();
   g_queue.begin();
   g_store.begin();
+  g_store.loadSettings(g_settings);   // brilho/cor/descanso do NVS
+  applySettings();
+  g_lastActivityMs = millis();
   g_ctrl.setDisplay(&g_disp);   // M6: rede desenha o Live View direto na tela
 
   // Task de rede fixada no core 0 (a UI/loop roda no core 1). Nasce OCIOSA
@@ -227,14 +269,31 @@ void setup() {
 void loop() {
   M5Cardputer.update();
 
-  // Teclado -> roteado por modo: setup de Wi-Fi > ajuda > comandos normais.
+  // Teclado -> roteado por modo: descanso > setup Wi-Fi > config > ajuda > normal.
   char c;
-  if (g_kb.poll(c)) {
-    if (g_setup.active)      setupKey(c);
-    else if (c == '?')     { g_help = !g_help; g_lastSig = 0; }
-    else if (g_help)       { g_help = false; g_lastSig = 0; }   // qualquer tecla sai da ajuda
-    else                   { onKey(c); g_toastMs = millis(); }
+  bool key = g_kb.poll(c);
+  if (key) {
+    g_lastActivityMs = millis();
+    if (g_asleep) {                       // acorda: restaura brilho, ignora a tecla
+      g_asleep = false;
+      g_disp.setBrightnessPct(g_settings.brightness);
+      g_lastSig = 0;
+    } else if (g_setup.active)   setupKey(c);
+    else if (g_settingsMode)     settingsKey(c);
+    else if (c == '?')         { g_help = !g_help; g_lastSig = 0; }
+    else if (g_help)           { g_help = false; g_lastSig = 0; }
+    else                       { onKey(c); g_toastMs = millis(); }
   }
+
+  // Tela de descanso: após o tempo configurado sem tecla, apaga o backlight
+  // (economia + anti burn-in). Não dorme durante o Live View nem na config.
+  if (!g_asleep && !g_settingsMode && !g_setup.active && g_settings.sleepSec() > 0 &&
+      !g_state.snapshot().liveView &&
+      millis() - g_lastActivityMs > uint32_t(g_settings.sleepSec()) * 1000) {
+    g_asleep = true;
+    g_disp.setBrightnessPct(0);
+  }
+  if (g_asleep) { delay(40); return; }    // dormindo: nada a desenhar
 
   // Snapshot de estado + atualização do nível de bateria local.
   int bat = g_power.batteryPercent();

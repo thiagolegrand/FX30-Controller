@@ -6,6 +6,7 @@
 #pragma once
 #include <Arduino.h>
 #include <vector>
+#include "core/Settings.h"
 
 namespace storage {
 
@@ -16,6 +17,10 @@ public:
   // --- Credenciais Wi-Fi Direct (NVS) --------------------------------------
   bool loadWifi(String& ssid, String& pass);
   bool saveWifi(const String& ssid, const String& pass);
+
+  // --- Preferências do usuário (NVS) ---------------------------------------
+  void loadSettings(core::Settings& s);
+  void saveSettings(const core::Settings& s);
 
   // --- Dump de props no SD (M2) --------------------------------------------
   // Salva os bytes crus em /fx30/props-<millis>.bin. Retorna o caminho ou "".

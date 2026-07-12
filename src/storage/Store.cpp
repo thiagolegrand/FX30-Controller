@@ -43,6 +43,19 @@ bool Store::saveWifi(const String& ssid, const String& pass) {
   return true;
 }
 
+void Store::loadSettings(core::Settings& s) {
+  s.brightness = g_prefs.getUChar("brt", s.brightness);
+  s.accentIdx  = g_prefs.getUChar("acc", s.accentIdx);
+  s.sleepIdx   = g_prefs.getUChar("slp", s.sleepIdx);
+  s.clampAll();
+}
+
+void Store::saveSettings(const core::Settings& s) {
+  g_prefs.putUChar("brt", s.brightness);
+  g_prefs.putUChar("acc", s.accentIdx);
+  g_prefs.putUChar("slp", s.sleepIdx);
+}
+
 String Store::savePropDump(const std::vector<uint8_t>& data) {
   if (!_sdOk) return String();
   String path = "/fx30/props-" + String((uint32_t)millis()) + ".bin";

@@ -9,14 +9,15 @@
 
 namespace hal {
 
-// Paleta (RGB565) — usada por ui/.
+// Paleta (RGB565) — usada por ui/. ACCENT é runtime (tema configurável); os
+// demais são fixos. `inline` = uma definição única entre TUs (C++17).
 namespace color {
   constexpr uint16_t BG     = 0x0000;
   constexpr uint16_t TXT    = 0xFFFF;
   constexpr uint16_t DIM    = 0x8410;
   constexpr uint16_t REC    = 0xF800;
   constexpr uint16_t OK     = 0x07E0;
-  constexpr uint16_t ACCENT = 0xFD20;
+  inline    uint16_t ACCENT = 0xFD20;   // cor de destaque (Settings)
   constexpr uint16_t BAR    = 0x2104;
 }
 
@@ -39,6 +40,12 @@ public:
   LGFX_Device& gfx() { return M5Cardputer.Display; }
   int width()  { return M5Cardputer.Display.width(); }
   int height() { return M5Cardputer.Display.height(); }
+
+  // Brilho 0..100 (%) -> 0..255. 0 apaga o backlight (tela de descanso).
+  void setBrightnessPct(int pct) {
+    if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+    M5Cardputer.Display.setBrightness(uint8_t(pct * 255 / 100));
+  }
 
 private:
   SemaphoreHandle_t _mtx = nullptr;

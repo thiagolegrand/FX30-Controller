@@ -155,7 +155,8 @@ void ScreenMain::drawHelp() {
     {"a", "REC start/stop"}, {"b/n", "ISO +/-"}, {"c/v", "Shutter +/-"},
     {"d/f", "Iris +/- (abre/fecha)"}, {"w/q", "WB Kelvin +/-"},
     {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
-    {"h", "Dump props -> SD"}, {"k", "Reconfig Wi-Fi"}, {"`", "Reconectar"},
+    {"e", "Configuracoes"}, {"k", "Reconfig Wi-Fi"}, {"h", "Dump props"},
+    {"`", "Reconectar"},
   };
   int y = 18;
   for (auto& r : rows) {
@@ -163,6 +164,41 @@ void ScreenMain::drawHelp() {
     d.setTextColor(TXT, BG);    d.setCursor(34, y); d.print(r.v);
     y += 10;
   }
+}
+
+void ScreenMain::drawSettings(const core::Settings& st, int sel,
+                             const core::CameraSnapshot& s) {
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3); d.print("CONFIGURACOES");
+  d.setTextColor(DIM, BAR);
+  d.setCursor(d.width() - 74, 3); d.print(";/. move  ,// ajusta");
+
+  char buf[24];
+  struct { const char* label; String val; } rows[5];
+  snprintf(buf, sizeof(buf), "%d%%", st.brightness);           rows[0] = { "Brilho",    buf };
+  rows[1] = { "Cor de destaque", core::kAccents[st.accentIdx % core::kAccentCount].name };
+  if (st.sleepSec() == 0) rows[2] = { "Descanso (sleep)", "Desligado" };
+  else { snprintf(buf, sizeof(buf), "%us", st.sleepSec()); rows[2] = { "Descanso (sleep)", buf }; }
+  rows[3] = { "Frame rate", (s.fps == "--" ? String("(requer RE v300)") : s.fps) };
+  rows[4] = { "Conexao", s.model + " fw" + s.firmware };
+
+  int y = 22;
+  for (int i = 0; i < 5; ++i) {
+    bool selRow = (i == sel);
+    if (selRow) { d.fillRect(0, y - 2, d.width(), 16, BAR); }
+    d.setTextColor(selRow ? ACCENT : TXT, selRow ? BAR : BG);
+    d.setCursor(6, y); d.print(rows[i].label);
+    d.setTextColor(selRow ? TXT : DIM, selRow ? BAR : BG);
+    int w = d.textWidth(rows[i].val.c_str());
+    d.setCursor(d.width() - w - 6, y); d.print(rows[i].val.c_str());
+    y += 18;
+  }
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 12);
+  d.print("e/` = sair (salva)");
 }
 
 void ScreenMain::toast(const char* msg) {

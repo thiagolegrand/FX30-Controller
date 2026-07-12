@@ -6,6 +6,7 @@
 #pragma once
 #include "hal/Display.h"
 #include "core/AppState.h"
+#include "core/Settings.h"
 
 namespace ui {
 
@@ -19,6 +20,7 @@ public:
   void drawProps(const core::CameraSnapshot& s);  // browser de props (tecla m)
   void drawSetup(const String& ssid, const String& pass, int field);  // config Wi-Fi
   void drawHelp();                                 // mapa de teclas (tecla ?)
+  void drawSettings(const core::Settings& st, int sel, const core::CameraSnapshot& s);
   void toast(const char* msg);
 
 private:
