@@ -4,6 +4,7 @@
 //  FX30 (política: não inventar). Puro desenho; sem falar com a câmera.
 // =============================================================================
 #pragma once
+#include <vector>
 #include "hal/Display.h"
 #include "core/AppState.h"
 #include "core/Settings.h"
@@ -18,7 +19,8 @@ public:
   void drawError(const String& msg);
   void drawMain(const core::CameraSnapshot& s);
   void drawProps(const core::CameraSnapshot& s);  // browser de props (tecla m)
-  void drawSetup(const String& ssid, const String& pass, int field);  // config Wi-Fi
+  void drawSetup(const String& ssid, const String& pass, int field);  // senha Wi-Fi
+  void drawWifiList(const std::vector<String>& items, int sel, bool scanning);
   void drawHelp();                                 // mapa de teclas (tecla ?)
   void drawSettings(const core::Settings& st, int sel, const core::CameraSnapshot& s);
   void toast(const char* msg);

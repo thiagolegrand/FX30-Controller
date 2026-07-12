@@ -123,7 +123,7 @@ void ScreenMain::drawSetup(const String& ssid, const String& pass, int field) {
   d.fillScreen(BG);
   d.fillRect(0, 0, d.width(), 14, BAR);
   d.setTextColor(ACCENT, BAR);
-  d.setCursor(4, 3); d.print("CONFIG Wi-Fi da FX30");
+  d.setCursor(4, 3); d.print(field == 0 ? "DIGITAR SSID" : "SENHA DO Wi-Fi");
 
   d.setTextColor(DIM, BG);
   d.setCursor(4, 22); d.print("SSID (Wi-Fi Direct Info.):");
@@ -145,6 +145,38 @@ void ScreenMain::drawSetup(const String& ssid, const String& pass, int field) {
   d.print("camera: PC Remote > Wi-Fi Direct, Auth=OFF");
 }
 
+void ScreenMain::drawWifiList(const std::vector<String>& items, int sel, bool scanning) {
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3); d.print("SELECIONE O Wi-Fi");
+  d.setTextColor(DIM, BAR);
+  d.setCursor(d.width() - 40, 3); d.print(scanning ? "buscando" : ";/. Enter");
+
+  if (items.empty()) {
+    d.setTextColor(DIM, BG); d.setCursor(6, 40);
+    d.print(scanning ? "Procurando redes..." : "Nenhuma rede. [Rescan]");
+  } else {
+    // Janela de 8 itens rolando ao redor da seleção.
+    int visible = 8, top = sel - visible / 2;
+    if (top < 0) top = 0;
+    if (top > (int)items.size() - visible) top = (int)items.size() - visible;
+    if (top < 0) top = 0;
+    int y = 18;
+    for (int i = top; i < (int)items.size() && i < top + visible; ++i) {
+      bool s = (i == sel);
+      if (s) d.fillRect(0, y - 1, d.width(), 12, BAR);
+      d.setTextColor(s ? ACCENT : TXT, s ? BAR : BG);
+      d.setCursor(6, y); d.print(items[i].c_str());
+      y += 12;
+    }
+  }
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 12);
+  d.print("Enter=conectar  k=digitar SSID");
+}
+
 void ScreenMain::drawHelp() {
   auto& d = _d.gfx();
   d.fillScreen(BG);
@@ -155,7 +187,7 @@ void ScreenMain::drawHelp() {
     {"a", "REC start/stop"}, {"b/n", "ISO +/-"}, {"c/v", "Shutter +/-"},
     {"d/f", "Iris +/- (abre/fecha)"}, {"w/q", "WB Kelvin +/-"},
     {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
-    {"e", "Configuracoes"}, {"k", "Reconfig Wi-Fi"}, {"h", "Dump props"},
+    {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"}, {"h", "Dump props"},
     {"`", "Reconectar"},
   };
   int y = 18;

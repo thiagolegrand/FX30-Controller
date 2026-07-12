@@ -11,6 +11,8 @@
 // =============================================================================
 #include <M5Cardputer.h>
 #include <esp_mac.h>
+#include <WiFi.h>
+#include <vector>
 
 #include "core/AppState.h"
 #include "core/Events.h"
@@ -47,29 +49,95 @@ static uint32_t g_toastMs = 0;   // quando o último toast foi mostrado
 static bool g_uiProps = false;   // tela do browser de props (tecla m)
 static bool g_help = false;      // tela de ajuda (tecla ?)
 
-// Setup de Wi-Fi no próprio aparelho (digitação no teclado do Cardputer).
-struct WifiSetup { bool active = false; int field = 0; String ssid, pass; };
-static WifiSetup g_setup;
+// ---- Picker de Wi-Fi (menu de conexão inicial) -----------------------------
+// Escaneia as redes, o usuário SELECIONA da lista, e a senha é lembrada por SSID
+// (NVS). Rede já conectada antes -> conecta direto (sem redigitar a senha).
+enum PkMode { PK_OFF, PK_SCAN, PK_LIST, PK_PASS, PK_TYPESSID };
+struct Picker {
+  PkMode mode = PK_OFF;
+  std::vector<String> items;   // rótulos exibidos (SSID + marcador)
+  std::vector<String> ssids;   // SSID real por item ("" = ação [Rescan])
+  int sel = 0;
+  String chosen, pass, typed;
+};
+static Picker g_pk;
 
 static bool isPlaceholderSsid(const String& s) {
   return s.length() == 0 || s.startsWith("DIRECT-xx");
 }
 
-static void enterWifiSetup(const String& ssid, const String& pass) {
-  g_ctrl.setEnabled(false);                 // rede ociosa durante o setup
-  g_setup.active = true;
-  g_setup.field  = 0;
-  g_setup.ssid   = isPlaceholderSsid(ssid) ? String("") : ssid;
-  g_setup.pass   = isPlaceholderSsid(ssid) ? String("") : pass;
+static void pickerEnter() {
+  g_ctrl.setEnabled(false);      // rede ociosa durante a seleção
+  g_pk.mode = PK_SCAN;
+  g_pk.sel = 0;
   g_lastSig = 0;
 }
 
-static void commitWifiSetup() {
-  g_store.saveWifi(g_setup.ssid, g_setup.pass);   // persiste no NVS
-  g_ctrl.configure(g_setup.ssid, g_setup.pass, g_guid, "Cardputer-FX30");
-  g_setup.active = false;
+static void pickerScan() {
+  String last, lp; g_store.loadWifi(last, lp);
+  std::vector<String> saved; g_store.listSavedSsids(saved);
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false, false);
+  int n = WiFi.scanNetworks();
+  g_pk.items.clear(); g_pk.ssids.clear();
+  auto add = [&](const String& ssid, const char* tag) {
+    for (auto& e : g_pk.ssids) if (e == ssid) return;   // dedup
+    g_pk.ssids.push_back(ssid);
+    g_pk.items.push_back(ssid + tag);
+  };
+  for (int i = 0; i < n; ++i) {
+    String ss = WiFi.SSID(i);
+    if (!ss.length()) continue;
+    bool sv = false; for (auto& s : saved) if (s == ss) sv = true;
+    add(ss, sv ? "  *" : "");
+  }
+  for (auto& s : saved) add(s, "  * (salva, fora)");   // salvas fora do alcance
+  g_pk.ssids.push_back(""); g_pk.items.push_back("[ Rescan ]");
+  WiFi.scanDelete();
+  g_pk.sel = 0;                                          // pré-seleciona a última rede
+  for (size_t i = 0; i < g_pk.ssids.size(); ++i) if (g_pk.ssids[i] == last) { g_pk.sel = int(i); break; }
+  g_pk.mode = PK_LIST;
+  g_lastSig = 0;
+}
+
+static void pickerCommit(const String& ssid, const String& pass) {
+  g_store.saveWifi(ssid, pass);                          // lembra a senha p/ este SSID
+  g_ctrl.configure(ssid, pass, g_guid, "Cardputer-FX30");
+  g_pk.mode = PK_OFF;
   g_ctrl.setEnabled(true);
   g_queue.post(core::Command::CONNECT);
+  g_lastSig = 0;
+}
+
+// Uma tecla no picker: LIST (navega/seleciona), PASS/TYPESSID (digita).
+static void pickerKey(char c) {
+  if (g_pk.mode == PK_LIST && !g_pk.items.empty()) {
+    int N = int(g_pk.items.size());
+    if (c == ';')      g_pk.sel = (g_pk.sel + N - 1) % N;
+    else if (c == '.') g_pk.sel = (g_pk.sel + 1) % N;
+    else if (c == 'k') { g_pk.mode = PK_TYPESSID; g_pk.typed = ""; }
+    else if (c == '\r') {
+      String ss = g_pk.ssids[g_pk.sel];
+      if (ss.length() == 0) g_pk.mode = PK_SCAN;         // [Rescan]
+      else {
+        String sp = g_store.findSavedPass(ss);
+        if (sp.length()) pickerCommit(ss, sp);           // senha lembrada -> conecta
+        else { g_pk.chosen = ss; g_pk.pass = ""; g_pk.mode = PK_PASS; }
+      }
+    }
+  } else if (g_pk.mode == PK_PASS) {
+    if (c == '\r')       pickerCommit(g_pk.chosen, g_pk.pass);
+    else if (c == '\b') { if (g_pk.pass.length()) g_pk.pass.remove(g_pk.pass.length() - 1); }
+    else if (c >= 32 && c < 127 && g_pk.pass.length() < 63) g_pk.pass += c;
+  } else if (g_pk.mode == PK_TYPESSID) {
+    if (c == '\r' && g_pk.typed.length()) {
+      g_pk.chosen = g_pk.typed;
+      String sp = g_store.findSavedPass(g_pk.chosen);
+      if (sp.length()) pickerCommit(g_pk.chosen, sp);
+      else { g_pk.pass = ""; g_pk.mode = PK_PASS; }
+    } else if (c == '\b') { if (g_pk.typed.length()) g_pk.typed.remove(g_pk.typed.length() - 1); }
+    else if (c >= 32 && c < 127 && g_pk.typed.length() < 63) g_pk.typed += c;
+  }
   g_lastSig = 0;
 }
 
@@ -108,19 +176,6 @@ static void settingsKey(char c) {
   g_lastSig = 0;
 }
 
-// Uma tecla no modo setup: digita nos campos, Enter avança/salva, Backspace apaga.
-static void setupKey(char c) {
-  String& f = (g_setup.field == 0) ? g_setup.ssid : g_setup.pass;
-  if (c == '\r') {
-    if (g_setup.field == 0) g_setup.field = 1;
-    else if (g_setup.ssid.length()) commitWifiSetup();
-  } else if (c == '\b') {
-    if (f.length()) f.remove(f.length() - 1);
-  } else if (c >= 32 && c < 127 && f.length() < 63) {
-    f += c;
-  }
-  g_lastSig = 0;
-}
 
 // Hash FNV-1a dos campos visíveis: só repinta quando algo muda de verdade.
 static uint32_t snapshotSig(const core::CameraSnapshot& s) {
@@ -130,7 +185,8 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   mix(uint32_t(s.phase)); mix(g_uiProps); mix(g_help); mix(s.recording);
   mix(g_settingsMode); mix(g_settingsSel); mix(g_settings.brightness);
   mix(g_settings.accentIdx); mix(g_settings.sleepIdx); mixStr(s.model); mixStr(s.firmware);
-  mix(g_setup.active); mix(g_setup.field); mixStr(g_setup.ssid); mixStr(g_setup.pass);
+  mix(g_pk.mode); mix(g_pk.sel); mixStr(g_pk.chosen); mixStr(g_pk.pass); mixStr(g_pk.typed);
+  mix(g_pk.items.size());
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
   // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.
@@ -178,8 +234,7 @@ static void onKey(char c) {
     case 'f': g_queue.post(core::Command::IRIS_DOWN);
               uiToast("IRIS -1 (abre)");  break;
     case 'e': g_settingsMode = true; g_settingsSel = 0; g_lastSig = 0; break;  // menu config
-    case 'k': enterWifiSetup(String(""), String(""));  // reconfigurar Wi-Fi
-              break;
+    case 'k': pickerEnter();  break;   // menu de conexão (trocar/escolher Wi-Fi)
     case 'p': g_queue.post(core::Command::RE_TOGGLE);
               uiToast("RE serial on/off"); break;
     case 'w': g_queue.post(core::Command::WB_UP);
@@ -207,7 +262,11 @@ static void render(const core::CameraSnapshot& s) {
   // display (evita corrida). Teclas continuam funcionando (g = sair).
   if (s.liveView) return;
 
-  if (g_setup.active)    { g_screen.drawSetup(g_setup.ssid, g_setup.pass, g_setup.field); return; }
+  if (g_pk.mode == PK_SCAN || g_pk.mode == PK_LIST) {
+    g_screen.drawWifiList(g_pk.items, g_pk.sel, g_pk.mode == PK_SCAN); return;
+  }
+  if (g_pk.mode == PK_PASS)    { g_screen.drawSetup(g_pk.chosen, g_pk.pass, 1); return; }
+  if (g_pk.mode == PK_TYPESSID){ g_screen.drawSetup(g_pk.typed,  "",        0); return; }
   if (g_settingsMode)    { g_screen.drawSettings(g_settings, g_settingsSel, s); return; }
   if (g_help)            { g_screen.drawHelp(); return; }
 
@@ -252,18 +311,15 @@ void setup() {
   xTaskCreatePinnedToCore(controller::CameraController::taskEntry, "net",
                           8192, &g_ctrl, 5, nullptr, 0);
 
-  // Credenciais: NVS tem prioridade; senão o fallback compilado. Se nenhum for
-  // válido, entra no SETUP no aparelho (digita SSID/senha) — sem computador.
+  // Menu de conexão INICIAL sempre no boot: escaneia as redes, você seleciona,
+  // e a senha das redes já usadas fica lembrada (Enter conecta na hora). Se o
+  // NVS estiver vazio mas o build trouxe credenciais reais, semeia-as na lista
+  // (aparecem no menu, pré-selecionadas).
   String ssid, pass;
-  bool haveCreds = g_store.loadWifi(ssid, pass);
-  if (!haveCreds) { ssid = CAM_SSID; pass = CAM_PASS; }
-  if (haveCreds || !isPlaceholderSsid(ssid)) {
-    g_ctrl.configure(ssid, pass, g_guid, "Cardputer-FX30");
-    g_ctrl.setEnabled(true);
-    g_queue.post(core::Command::CONNECT);
-  } else {
-    enterWifiSetup(ssid, pass);          // primeira vez: configurar no Cardputer
+  if (!g_store.loadWifi(ssid, pass) && !isPlaceholderSsid(CAM_SSID)) {
+    g_store.saveWifi(CAM_SSID, CAM_PASS);
   }
+  pickerEnter();
 }
 
 void loop() {
@@ -278,7 +334,7 @@ void loop() {
       g_asleep = false;
       g_disp.setBrightnessPct(g_settings.brightness);
       g_lastSig = 0;
-    } else if (g_setup.active)   setupKey(c);
+    } else if (g_pk.mode != PK_OFF) pickerKey(c);
     else if (g_settingsMode)     settingsKey(c);
     else if (c == '?')         { g_help = !g_help; g_lastSig = 0; }
     else if (g_help)           { g_help = false; g_lastSig = 0; }
@@ -287,7 +343,7 @@ void loop() {
 
   // Tela de descanso: após o tempo configurado sem tecla, apaga o backlight
   // (economia + anti burn-in). Não dorme durante o Live View nem na config.
-  if (!g_asleep && !g_settingsMode && !g_setup.active && g_settings.sleepSec() > 0 &&
+  if (!g_asleep && !g_settingsMode && g_pk.mode == PK_OFF && g_settings.sleepSec() > 0 &&
       !g_state.snapshot().liveView &&
       millis() - g_lastActivityMs > uint32_t(g_settings.sleepSec()) * 1000) {
     g_asleep = true;
@@ -313,6 +369,10 @@ void loop() {
     g_lastPhase = s.phase;
     g_lastSig = sig;
   }
+
+  // Scan de Wi-Fi (bloqueia ~2-4s): roda DEPOIS de renderizar o "buscando",
+  // e transiciona p/ a lista. Fica aqui p/ a tela mostrar o estado antes.
+  if (g_pk.mode == PK_SCAN) pickerScan();
 
   delay(20);  // a UI cede CPU; a task de rede trabalha em paralelo.
 }

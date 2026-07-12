@@ -15,8 +15,14 @@ public:
   bool begin();   // inicializa NVS e monta o SD (se presente)
 
   // --- Credenciais Wi-Fi Direct (NVS) --------------------------------------
+  // loadWifi devolve a ÚLTIMA rede conectada (pré-seleção do picker).
   bool loadWifi(String& ssid, String& pass);
+  // saveWifi grava a última E faz upsert na lista de redes conhecidas.
   bool saveWifi(const String& ssid, const String& pass);
+
+  // Lista de redes já conectadas (senha lembrada por SSID).
+  void listSavedSsids(std::vector<String>& out);
+  String findSavedPass(const String& ssid);   // "" se não houver
 
   // --- Preferências do usuário (NVS) ---------------------------------------
   void loadSettings(core::Settings& s);

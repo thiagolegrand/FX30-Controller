@@ -37,10 +37,50 @@ bool Store::loadWifi(String& ssid, String& pass) {
   return ssid.length() > 0;
 }
 
+// A lista de redes conhecidas é um blob no NVS: "ssid\tpass\nssid\tpass\n..."
+// (SSID/senha de Wi-Fi não contêm \t nem \n na prática).
+static void parseNets(const String& blob, std::vector<String>& ssids,
+                      std::vector<String>& passes) {
+  int i = 0;
+  while (i < (int)blob.length()) {
+    int nl = blob.indexOf('\n', i);
+    if (nl < 0) nl = blob.length();
+    String line = blob.substring(i, nl);
+    int tab = line.indexOf('\t');
+    if (tab > 0) { ssids.push_back(line.substring(0, tab)); passes.push_back(line.substring(tab + 1)); }
+    i = nl + 1;
+  }
+}
+
 bool Store::saveWifi(const String& ssid, const String& pass) {
-  g_prefs.putString("ssid", ssid);
+  g_prefs.putString("ssid", ssid);   // última rede (pré-seleção)
   g_prefs.putString("pass", pass);
+
+  // Upsert na lista de conhecidas.
+  std::vector<String> ss, pp;
+  parseNets(g_prefs.getString("nets", ""), ss, pp);
+  String blob;
+  bool found = false;
+  for (size_t k = 0; k < ss.size(); ++k) {
+    String p = pp[k];
+    if (ss[k] == ssid) { p = pass; found = true; }
+    blob += ss[k] + "\t" + p + "\n";
+  }
+  if (!found) blob += ssid + "\t" + pass + "\n";
+  g_prefs.putString("nets", blob);
   return true;
+}
+
+void Store::listSavedSsids(std::vector<String>& out) {
+  std::vector<String> pp;
+  parseNets(g_prefs.getString("nets", ""), out, pp);
+}
+
+String Store::findSavedPass(const String& ssid) {
+  std::vector<String> ss, pp;
+  parseNets(g_prefs.getString("nets", ""), ss, pp);
+  for (size_t k = 0; k < ss.size(); ++k) if (ss[k] == ssid) return pp[k];
+  return String();
 }
 
 void Store::loadSettings(core::Settings& s) {
