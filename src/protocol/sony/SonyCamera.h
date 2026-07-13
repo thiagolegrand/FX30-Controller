@@ -103,6 +103,12 @@ struct ExtProp {
   uint16_t      type   = 0;
   uint8_t       getSet = 0;
   ptp::PtpValue current;
+  // Forma (v3.0): o menu Vídeo lê as OPÇÕES VÁLIDAS AGORA daqui (mode-dependente,
+  // nunca hardcodar). ENUM v300 vem em 2 listas (às vezes a 1ª vazia, ex. D00E);
+  // enumVals = a primeira não-vazia. RANGE = min/max/step (ex. zoom D25C).
+  uint8_t       formFlag = 0;             // 0 none | 1 range | 2 enum
+  int64_t       rangeMin = 0, rangeMax = 0, rangeStep = 0;
+  std::vector<int64_t> enumVals;
 };
 
 // Parseia o blob do 0x9209. Formato Sony (validado na FX30): u64 count + por
@@ -136,9 +142,10 @@ public:
   // step/controlDevice para saber se a câmera anuncia aquele code.
   const ExtDeviceInfo& extInfo() const { return _extInfo; }
 
-  // Versão do protocolo SDIO negociada no handshake (0x9202). Default v200
-  // (0x00C8). Experimental: 0x012C (v300) anuncia 353 props / 55 controls —
-  // destrava FPS/formato/áudio/codec (ver docs/RE_FX30_v300.md).
+  // Versão do protocolo SDIO negociada no handshake (0x9202). Default v300
+  // (0x012C): 353 props / 55 controls — é onde vivem FPS/formato/LUT/etc.
+  // (validado estável ao vivo 2026-07-12/13). Fallback v200 (0x00C8) via
+  // toggle (tecla 3) se algum firmware/modo destabilizar.
   void     setSdioVersion(uint16_t v) { _sdioVersion = v; }
   uint16_t sdioVersion() const { return _sdioVersion; }
 
@@ -188,7 +195,7 @@ private:
   ptpip::PtpIp& _link;
   bool _recording   = false;
   bool _handshakeOk = false;
-  uint16_t _sdioVersion = 0x00C8;       // v200 (seguro); 0x012C = v300 (experimental)
+  uint16_t _sdioVersion = 0x012C;       // v300 padrão (v3.0); 0x00C8 = fallback v200
   std::vector<uint8_t> _extDeviceInfo;  // blob cru do 0x9202 (ver getter)
   ExtDeviceInfo _extInfo;               // 0x9202 decodificado
 };

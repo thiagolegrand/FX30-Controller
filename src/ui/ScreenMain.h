@@ -24,6 +24,9 @@ public:
   void drawHome(int sel);                          // tela de inicio (Conectar/Config/Sobre)
   void drawAbout();                                // tela "Sobre"
   void drawHelp();                                 // mapa de teclas (tecla ?)
+  // Menu Vídeo (v3.0): sel = item; inList = lista de valores aberta; listSel =
+  // valor selecionado na lista. Opções lidas AO VIVO do snapshot (mode-dep).
+  void drawVideoMenu(const core::CameraSnapshot& s, int sel, bool inList, int listSel);
   void drawSettings(const core::Settings& st, int sel, const core::CameraSnapshot& s);
   void toast(const char* msg);
 

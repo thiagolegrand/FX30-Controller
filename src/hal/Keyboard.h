@@ -50,6 +50,7 @@ private:
       case 'c': case 'v':            // shutter ±
       case 'd': case 'f':            // íris ±
       case 'w': case 'q':            // WB ±
+      case 'z': case 'u':            // zoom ± (segurar = zoom contínuo)
       case 'y': case 't':            // D200 ± (experimento)
         return true;
       default:

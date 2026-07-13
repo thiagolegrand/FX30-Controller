@@ -30,8 +30,10 @@ enum class Command : uint8_t {
   WB_UP,          // WB Kelvin +100 (0xD20F via 0x9205, absoluto)
   WB_DOWN,        // WB Kelvin -100
   LV_TOGGLE,      // M6: liga/desliga Live View (experimental)
-  SDIO_VER_TOGGLE,// experimental: alterna handshake SDIO v200<->v300 e reconecta
-  FPS_CYCLE,      // experimental (v300): seta Rec Frame Rate 0xD286 (24/60/120p)
+  SDIO_VER_TOGGLE,// fallback: alterna handshake SDIO v300<->v200 e reconecta
+  VIDEO_SET,      // v3.0: aplica o set pendente do menu Vídeo (AppState::takeSetRequest)
+  ZOOM_IN,        // v3.0: Clear Image Zoom +0.1x (D25C absoluto, clamp no range)
+  ZOOM_OUT,       // v3.0: Clear Image Zoom -0.1x
 };
 
 class CommandQueue {

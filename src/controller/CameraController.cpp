@@ -202,6 +202,61 @@ void CameraController::refreshStatus() {
       iso = buf;
     }
   }
+
+  // ---- v3.0: shutter em ÂNGULO + menu Vídeo + readouts (só existem no v300) --
+  // Códigos: docs/RE_FX30_v300.md (todos [CAP] no HW real, 2026-07-12/13).
+  const sony::ExtProp* shMode  = sony::findExtProp(props, 0xD010); // 1=Speed 2=Angle
+  const sony::ExtProp* shAngle = sony::findExtProp(props, 0xD00E); // graus×1000
+  if (shMode && shMode->current.i == 2 && shAngle) {
+    long a = (long)shAngle->current.i;              // ex. 172800 = 172.8°
+    snprintf(buf, sizeof(buf), "%ld.%ld", a / 1000, (a % 1000) / 100);
+    sh = buf;                                       // D20D reporta OFF neste modo
+  }
+
+  core::VideoItem vitems[core::kMaxVideoItems];
+  uint8_t nv = 0;
+  // Ordem = ordem do menu Vídeo na tela.
+  static const uint16_t kMenuProps[core::kMaxVideoItems] = {
+    0xD286,  // Frame Rate
+    0xD241,  // Formato (+codec)
+    0xD242,  // Rec Setting
+    0xD010,  // Shutter: modo Speed/Angle
+    0xD00E,  // Shutter: ângulo
+    0xD22C,  // LUT
+    0xD0DA,  // SteadyShot
+    0xD0D6,  // TC Run
+  };
+  for (uint16_t code : kMenuProps) {
+    const sony::ExtProp* p = sony::findExtProp(props, code);
+    if (!p) continue;
+    core::VideoItem& it = vitems[nv];
+    it.code = code;
+    it.type = p->type;
+    it.current = p->current.i;
+    it.nOpts = 0;
+    for (int64_t v : p->enumVals) {
+      if (it.nOpts >= 24) break;
+      it.opts[it.nOpts++] = v;
+    }
+    ++nv;
+  }
+
+  uint16_t recMin = 0xFFFF;
+  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD24A))
+    recMin = uint16_t(p->current.i);
+  uint32_t zPos = 0, zMin = 1000, zMax = 1000, zStep = 100;
+  uint16_t zType = 0;
+  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD25C)) {
+    zPos = uint32_t(p->current.i); zType = p->type;
+    if (p->formFlag == ptp::FORM_RANGE && p->rangeMax > p->rangeMin) {
+      zMin = uint32_t(p->rangeMin); zMax = uint32_t(p->rangeMax);
+      if (p->rangeStep > 0) zStep = uint32_t(p->rangeStep);
+    }
+  }
+  int64_t fpsV = -1, fmtV = -1, lutV = -1;
+  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD286)) fpsV = p->current.i;
+  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD241)) fmtV = p->current.i;
+  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD22C)) lutV = p->current.i;
   // Diff de TODAS as props (catálogo v300: ~353) + browser das 26 primeiras.
   // [diff] sempre ligado: mexa na câmera e a serial diz qual código se moveu.
   core::PropRow rows[core::kMaxPropRows];
@@ -232,10 +287,13 @@ void CameraController::refreshStatus() {
   }
   _prevPropCount = n;
 
-  // REC no display: estado LOCAL (tecla `a`). O REC iniciado no corpo NÃO
-  // aparece em nenhuma das 22 props do 0x9209 (testado 2026-07-09: gravação
-  // não moveu nada) — a fonte real deve ser o CANAL DE EVENTOS (ver runLoop).
-  bool rec = _cam.recording();
+  // REC no display: estado local (tecla `a`) OU o REC real do corpo via D215
+  // (u16: 0=parado, ≥0x8001 gravando [CAP 2026-07-09]) — o v200 não trazia o
+  // D215 no dump, o v300 traz: indicador de REC iniciado na própria câmera.
+  bool bodyRec = false;
+  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_REC_STATE))
+    bodyRec = (uint32_t(p->current.i) != 0);
+  bool rec = _cam.recording() || bodyRec;
   bool recRising = (rec && !_camRecPrev);
   uint32_t recT0 = recRising ? millis() : 0;
   _camRecPrev = rec;
@@ -247,6 +305,13 @@ void CameraController::refreshStatus() {
     s.recording = rec;
     if (recRising)  s.recStartMs = recT0;
     else if (!rec)  s.recStartMs = 0;
+    // v3.0: menu Vídeo + readouts
+    s.videoCount = nv;
+    for (uint8_t k = 0; k < nv; ++k) s.video[k] = vitems[k];
+    s.recMinutes = recMin;
+    s.zoomPos = zPos; s.zoomMin = zMin; s.zoomMax = zMax;
+    s.zoomStep = zStep; s.zoomType = zType;
+    s.fpsVal = fpsV; s.fmtVal = fmtV; s.lutVal = lutV;
   });
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
@@ -374,18 +439,38 @@ void CameraController::handle(Command cmd) {
       break;
     }
 
-    case Command::FPS_CYCLE: {
-      // Experimental (v300): seta o Rec Frame Rate (0xD286) por valor ABSOLUTO
-      // (0x9205 SetExtDevicePropValue), ciclando 24p/60p/120p. D286 NÃO está nos
-      // 55 controls -> não é steppável (por isso 0x9205). Prova de controle:
-      // se a câmera trocar o fps, dominamos a config de vídeo. Ver RE_FX30_v300.md.
-      static const uint8_t kFps[3]      = {0x08, 0x0A, 0x17};   // índices do enum D286
-      static const char*   kFpsName[3]  = {"24p", "60p", "120p"};
-      static int idx = 1;                                       // começa em 60p
-      idx = (idx + 1) % 3;
-      bool ok = _cam.setExtProp(0xD286, ptp::makeIntValue(ptp::DT_UINT8, kFps[idx]));
-      Serial.printf("[ctrl] SET FPS %s (D286=0x%02X) via 0x9205: %s\n",
-                    kFpsName[idx], kFps[idx], ok ? "aceito" : "RECUSADO");
+    case Command::VIDEO_SET: {
+      // v3.0: aplica um valor escolhido no menu Vídeo — set ABSOLUTO via 0x9205
+      // (as props de vídeo não estão nos 55 controls; mecanismo provado com o
+      // D286/fps ao vivo). O tipo vem do próprio dump (VideoItem.type).
+      uint16_t code, type; int64_t v;
+      if (!_state.takeSetRequest(code, type, v)) break;
+      bool ok = _cam.setExtProp(code, ptp::makeIntValue(type, v));
+      Serial.printf("[ctrl] SET 0x%04X = %lld (DT_%04X) via 0x9205: %s\n",
+                    code, (long long)v, type, ok ? "aceito" : "RECUSADO");
+      refreshStatus();   // relê: a tela mostra o valor que a câmera CONFIRMOU
+      break;
+    }
+
+    case Command::ZOOM_IN:
+    case Command::ZOOM_OUT: {
+      // v3.0 (experimental): Clear Image Zoom por set absoluto do D25C
+      // (posição ×1000, range lido ao vivo — 1000..1500 em 4K). Se a câmera
+      // recusar o set direto, o caminho alternativo são os action controls
+      // D2Dx (a mapear). O log diz.
+      core::CameraSnapshot s = _state.snapshot();
+      if (s.zoomPos == 0 || s.zoomType == 0) {
+        Serial.println("[ctrl] zoom: sem leitura de D25C ainda");
+        break;
+      }
+      int64_t nz = int64_t(s.zoomPos) +
+                   (cmd == Command::ZOOM_IN ? +int64_t(s.zoomStep)
+                                            : -int64_t(s.zoomStep));
+      if (nz < int64_t(s.zoomMin)) nz = s.zoomMin;
+      if (nz > int64_t(s.zoomMax)) nz = s.zoomMax;
+      bool ok = _cam.setExtProp(0xD25C, ptp::makeIntValue(s.zoomType, nz));
+      Serial.printf("[ctrl] ZOOM -> %lld/1000 via 0x9205/D25C: %s\n",
+                    (long long)nz, ok ? "aceito" : "RECUSADO");
       refreshStatus();
       break;
     }

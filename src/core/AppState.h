@@ -22,6 +22,17 @@ struct PropRow {
 };
 static constexpr int kMaxPropRows = 26;
 
+// Item do menu Vídeo (v3.0): prop + valor atual + as opções VÁLIDAS AGORA
+// (enum lido ao vivo do 0x9209 — mode-dependente, nunca hardcodado).
+struct VideoItem {
+  uint16_t code  = 0;      // prop (D286 fps, D241 formato, D242 rec set, ...)
+  uint16_t type  = 0;      // DT_* (p/ encodar o set 0x9205)
+  int64_t  current = 0;
+  uint8_t  nOpts = 0;
+  int64_t  opts[24] = {0}; // maior enum observado: D00E com 19 ângulos
+};
+static constexpr int kMaxVideoItems = 8;
+
 // Snapshot imutável entregue à UI (cópia sob lock).
 struct CameraSnapshot {
   Phase   phase = Phase::BOOT;
@@ -45,6 +56,16 @@ struct CameraSnapshot {
   // Browser de props (tecla `m`): todas as ext props do último poll.
   PropRow props[kMaxPropRows];
   uint8_t propCount = 0;
+  // Menu Vídeo (v3.0) + readouts extras — preenchidos pelo poll sob v300.
+  VideoItem video[kMaxVideoItems];
+  uint8_t   videoCount = 0;
+  uint16_t  recMinutes = 0xFFFF;   // D24A: min de gravação restantes (0xFFFF=?)
+  uint32_t  zoomPos = 0;           // D25C: posição ×1000 (1000 = 1.0x; 0=?)
+  uint32_t  zoomMin = 1000, zoomMax = 1000, zoomStep = 100;  // range ao vivo
+  uint16_t  zoomType = 0;          // DT_* do D25C (p/ set)
+  int64_t   fpsVal = -1;           // D286 (cru; UI dá o rótulo)
+  int64_t   fmtVal = -1;           // D241
+  int64_t   lutVal = -1;           // D22C
 };
 
 class AppState {
@@ -67,12 +88,28 @@ public:
     return copy;
   }
 
+  // Pedido de set do menu Vídeo (UI -> rede): a UI grava {code,type,valor} e
+  // posta Command::VIDEO_SET; a task de rede consome e executa o 0x9205.
+  void requestSet(uint16_t code, uint16_t type, int64_t v) {
+    lock(); _setCode = code; _setType = type; _setVal = v; unlock();
+  }
+  bool takeSetRequest(uint16_t& code, uint16_t& type, int64_t& v) {
+    lock();
+    bool has = _setCode != 0;
+    code = _setCode; type = _setType; v = _setVal;
+    _setCode = 0;
+    unlock();
+    return has;
+  }
+
 private:
   void lock()   { if (_mtx) xSemaphoreTake(_mtx, portMAX_DELAY); }
   void unlock() { if (_mtx) xSemaphoreGive(_mtx); }
 
   CameraSnapshot   _s;
   SemaphoreHandle_t _mtx = nullptr;
+  uint16_t _setCode = 0, _setType = 0;   // pedido pendente do menu Vídeo
+  int64_t  _setVal  = 0;
 };
 
 } // namespace core

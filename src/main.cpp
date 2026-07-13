@@ -150,6 +150,41 @@ static void pickerKey(char c) {
   g_lastSig = 0;
 }
 
+// ---- Menu Vídeo (v3.0) ------------------------------------------------------
+// Dois níveis: lista de itens (fps/formato/...) -> lista de valores VÁLIDOS
+// AGORA (enum lido ao vivo). Enter aplica via 0x9205 (Command::VIDEO_SET).
+struct VideoMenu { bool open = false; bool inList = false; int sel = 0; int lsel = 0; };
+static VideoMenu g_vm;
+
+static void videoMenuKey(char c, const core::CameraSnapshot& s) {
+  if (c == 'r' || (c == '`' && !g_vm.inList)) { g_vm.open = false; g_lastSig = 0; return; }
+  if (!g_vm.inList) {
+    int N = s.videoCount ? s.videoCount : 1;
+    if (c == ';')      g_vm.sel = (g_vm.sel + N - 1) % N;
+    else if (c == '.') g_vm.sel = (g_vm.sel + 1) % N;
+    else if (c == '\r' && s.videoCount) {
+      g_vm.inList = true;
+      // pré-seleciona o valor ATUAL da câmera na lista
+      const core::VideoItem& it = s.video[g_vm.sel];
+      g_vm.lsel = 0;
+      for (int i = 0; i < it.nOpts; ++i)
+        if (it.opts[i] == it.current) { g_vm.lsel = i; break; }
+    }
+  } else {
+    const core::VideoItem& it = s.video[g_vm.sel];
+    int N = it.nOpts ? it.nOpts : 1;
+    if (c == ';')      g_vm.lsel = (g_vm.lsel + N - 1) % N;
+    else if (c == '.') g_vm.lsel = (g_vm.lsel + 1) % N;
+    else if (c == '`') g_vm.inList = false;
+    else if (c == '\r' && it.nOpts) {
+      g_state.requestSet(it.code, it.type, it.opts[g_vm.lsel]);
+      g_queue.post(core::Command::VIDEO_SET);
+      g_vm.inList = false;   // volta pro nível 1; o poll traz o valor confirmado
+    }
+  }
+  g_lastSig = 0;
+}
+
 // ---- Configurações (menu) + tela de descanso -------------------------------
 static core::Settings g_settings;
 static bool  g_settingsMode = false;
@@ -215,6 +250,14 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   mix(g_pk.mode); mix(g_pk.sel); mixStr(g_pk.chosen); mixStr(g_pk.pass); mixStr(g_pk.typed);
   mix(g_pk.items.size());
   mix(g_home); mix(g_homeSel);
+  // v3.0: menu Vídeo + readouts do rodapé — repinta quando o poll confirma.
+  mix(g_vm.open); mix(g_vm.inList); mix(g_vm.sel); mix(g_vm.lsel);
+  mix(s.videoCount);
+  for (uint8_t i = 0; i < s.videoCount; ++i) {
+    mix(uint32_t(s.video[i].current)); mix(s.video[i].nOpts);
+  }
+  mix(uint32_t(s.fpsVal)); mix(uint32_t(s.fmtVal)); mix(uint32_t(s.lutVal));
+  mix(s.recMinutes); mix(s.zoomPos);
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
   // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.
@@ -278,10 +321,14 @@ static void onKey(char c) {
               uiToast("AF (0xD2C1)...");   break;
     case 's': g_queue.post(core::Command::SHUTTER);
               uiToast("still (0xD2C2)...");break;
-    case '3': g_queue.post(core::Command::SDIO_VER_TOGGLE);   // experimental v200<->v300
-              uiToast("SDIO v200<->v300 (RE)"); break;
-    case '4': g_queue.post(core::Command::FPS_CYCLE);         // experimental: seta fps (v300)
-              uiToast("FPS 24/60/120 (D286)"); break;
+    case 'r': g_vm.open = true; g_vm.inList = false; g_vm.sel = 0;
+              g_lastSig = 0;               break;   // menu Vídeo (v3.0)
+    case 'u': g_queue.post(core::Command::ZOOM_IN);
+              uiToast("zoom +");           break;
+    case 'z': g_queue.post(core::Command::ZOOM_OUT);
+              uiToast("zoom -");           break;
+    case '3': g_queue.post(core::Command::SDIO_VER_TOGGLE);   // fallback v300<->v200
+              uiToast("SDIO v300<->v200"); break;
     default: break;
   }
 }
@@ -301,6 +348,7 @@ static void render(const core::CameraSnapshot& s) {
   if (g_pk.mode == PK_PASS)    { g_screen.drawSetup(g_pk.chosen, g_pk.pass, 1); return; }
   if (g_pk.mode == PK_TYPESSID){ g_screen.drawSetup(g_pk.typed,  "",        0); return; }
   if (g_settingsMode)    { g_screen.drawSettings(g_settings, g_settingsSel, s); return; }
+  if (g_vm.open)         { g_screen.drawVideoMenu(s, g_vm.sel, g_vm.inList, g_vm.lsel); return; }
   if (g_help)            { g_screen.drawHelp(); return; }
 
   switch (s.phase) {
@@ -327,7 +375,7 @@ void setup() {
   Serial.setTxBufferSize(2048);   // segura o blob do [dump] sem descartar TX
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n[boot] FX30 Controller v2.2 — monitor serial 115200 (logs [net]/[stat]/[ctrl]).");
+  Serial.println("\n[boot] FX30 Controller v3.0 — monitor serial 115200 (logs [net]/[stat]/[ctrl]).");
   g_disp.begin();
   makeGuid();
 
@@ -373,6 +421,7 @@ void loop() {
     else if (g_home == HOME_MENU)  homeKey(c);
     else if (g_pk.mode != PK_OFF)  pickerKey(c);
     else if (g_settingsMode)       settingsKey(c);
+    else if (g_vm.open)            videoMenuKey(c, g_state.snapshot());
     else if (c == '?')           { g_help = !g_help; g_lastSig = 0; }
     else if (g_help)             { g_help = false; g_lastSig = 0; }
     else if (c == '`')           {                       // volta pra tela de inicio
@@ -384,7 +433,7 @@ void loop() {
 
   // Tela de descanso: após o tempo configurado sem tecla, apaga o backlight
   // (economia + anti burn-in). Não dorme durante o Live View nem na config.
-  if (!g_asleep && !g_settingsMode && g_pk.mode == PK_OFF && g_settings.sleepSec() > 0 &&
+  if (!g_asleep && !g_settingsMode && !g_vm.open && g_pk.mode == PK_OFF && g_settings.sleepSec() > 0 &&
       !g_state.snapshot().liveView &&
       millis() - g_lastActivityMs > uint32_t(g_settings.sleepSec()) * 1000) {
     g_asleep = true;

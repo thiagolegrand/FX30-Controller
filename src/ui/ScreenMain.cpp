@@ -7,6 +7,61 @@ namespace ui {
 
 using namespace hal::color;
 
+// ---- Rótulos do menu Vídeo (tabelas [CAP] em docs/RE_FX30_v300.md) ----------
+static const char* videoItemName(uint16_t code) {
+  switch (code) {
+    case 0xD286: return "Frame rate";
+    case 0xD241: return "Formato";
+    case 0xD242: return "Rec setting";
+    case 0xD010: return "Shutter modo";
+    case 0xD00E: return "Shutter angulo";
+    case 0xD22C: return "LUT";
+    case 0xD0DA: return "SteadyShot";
+    case 0xD0D6: return "TC Run";
+    default:     return "?";
+  }
+}
+
+// Valor -> nome amigável; desconhecido -> hex cru (dá pra usar e mapear depois).
+static String videoLabel(uint16_t code, int64_t v) {
+  char buf[20];
+  switch (code) {
+    case 0xD286: switch (v) {
+      case 0x08: return "23.98p"; case 0x09: return "29.97p";
+      case 0x0A: return "59.94p"; case 0x17: return "119.88p"; } break;
+    case 0xD241: switch (v) {
+      case 0x0B: return "XAVC HS 4K";  case 0x08: return "XAVC S 4K";
+      case 0x09: return "XAVC S HD";   case 0x0E: return "XAVC S-I 4K";
+      case 0x0F: return "XAVC S-I HD"; case 0x14: return "XAVC S-I DCI 4K"; } break;
+    case 0xD242: switch (v) {
+      case 0x36: return "100M 4:2:2 10bit"; case 0x38: return "100M 4:2:0 8bit";
+      case 0x3C: return "60M 4:2:0 8bit"; } break;
+    case 0xD010: switch (v) { case 1: return "Speed"; case 2: return "Angulo"; } break;
+    case 0xD00E:
+      snprintf(buf, sizeof(buf), "%lld.%lld", (long long)(v / 1000),
+               (long long)((v % 1000) / 100));
+      return String(buf);
+    case 0xD22C: switch (v) {
+      case 1: return "S-Log3"; case 2: return "s709"; case 3: return "709(800%)";
+      case 0x101: return "User1"; case 0x102: return "User2";
+      case 0x103: return "User3"; case 0x104: return "User4"; } break;
+    case 0xD0DA: switch (v) {
+      case 3: return "Active"; case 2: return "Standard"; case 1: return "Off"; } break;
+    case 0xD0D6: switch (v) { case 1: return "Rec Run"; case 2: return "Free Run"; } break;
+  }
+  snprintf(buf, sizeof(buf), "0x%llX", (unsigned long long)v);
+  return String(buf);
+}
+
+// Formato curto p/ o rodapé da tela principal.
+static String fmtShort(int64_t v) {
+  switch (v) {
+    case 0x0B: return "HS4K"; case 0x08: return "S4K";  case 0x09: return "SHD";
+    case 0x0E: return "SI4K"; case 0x0F: return "SIHD"; case 0x14: return "DCI4K";
+  }
+  return "--";
+}
+
 void ScreenMain::header(const char* right, uint16_t rightCol) {
   auto& d = _d.gfx();
   d.fillRect(0, 0, d.width(), 16, BAR);
@@ -82,15 +137,25 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s) {
   }
   d.setTextSize(1);
 
-  // ---- Linha de contexto + rodapé -------------------------------------------
+  // ---- Linha de contexto: fps · formato · LUT · min restantes · bateria -----
   d.setTextColor(DIM, BG);
   d.setCursor(4, 108);
-  if (s.battery >= 0) d.printf("bat %d%%  fw %s", s.battery, s.firmware.c_str());
-  else                d.printf("fw %s", s.firmware.c_str());
+  String ctx;
+  if (s.fpsVal >= 0) ctx += videoLabel(0xD286, s.fpsVal) + " ";
+  if (s.fmtVal >= 0) ctx += fmtShort(s.fmtVal) + " ";
+  if (s.lutVal >= 0) ctx += videoLabel(0xD22C, s.lutVal) + " ";
+  if (s.recMinutes != 0xFFFF) ctx += String(s.recMinutes) + "min ";
+  if (s.zoomPos > 1000) {   // só mostra zoom quando != 1.0x
+    char zb[12]; snprintf(zb, sizeof(zb), "z%lu.%lux ", (unsigned long)(s.zoomPos / 1000),
+                          (unsigned long)((s.zoomPos % 1000) / 100));
+    ctx += zb;
+  }
+  if (s.battery >= 0) ctx += "b" + String(s.battery) + "%";
+  d.print(ctx.length() ? ctx.c_str() : "--");
 
   d.setTextColor(ACCENT, BG);
   d.setCursor(4, d.height() - 12);
-  d.print("a:REC b/n:ISO c/v:SH d/f:IRIS  ?:ajuda");
+  d.print("a:REC r:video z/u:zoom  ?:ajuda");
 }
 
 void ScreenMain::drawProps(const core::CameraSnapshot& s) {
@@ -214,14 +279,15 @@ void ScreenMain::drawAbout() {
   d.setCursor(6, 22); d.print("FX30 Controller");
   d.setTextSize(1);
   d.setTextColor(ACCENT, BG);
-  d.setCursor(6, 44); d.print("v2.2  -  M5Cardputer ADV (ESP32-S3)");
+  d.setCursor(6, 44); d.print("v3.0  -  M5Cardputer ADV (ESP32-S3)");
   d.setTextColor(DIM, BG);
-  d.setCursor(6, 60); d.print("Controle da Sony FX30 (ILME-FX30)");
-  d.setCursor(6, 72); d.print("via Wi-Fi Direct + PTP-IP (15740).");
-  d.setCursor(6, 86); d.print("REC/AF/ISO/Shutter/Iris/WB/LiveView.");
-  d.setCursor(6, 100); d.print("Tecla ? = mapa de teclas.");
+  d.setCursor(6, 58); d.print("Controle da Sony FX30 (ILME-FX30)");
+  d.setCursor(6, 70); d.print("via Wi-Fi Direct + PTP-IP (15740).");
+  d.setCursor(6, 84); d.print("REC/AF/expo/video/LUT/zoom/LiveView.");
+  d.setTextColor(TXT, BG);
+  d.setCursor(6, 100); d.print("Instagram: @ThiagoLeGrand");
   d.setTextColor(ACCENT, BG);
-  d.setCursor(4, d.height() - 12); d.print("` = voltar ao inicio");
+  d.setCursor(4, d.height() - 12); d.print("` = voltar ao inicio   ? = teclas");
 }
 
 void ScreenMain::drawHelp() {
@@ -232,18 +298,18 @@ void ScreenMain::drawHelp() {
   d.setCursor(4, 3); d.print("TECLAS  (? volta)");
   struct { const char* k; const char* v; } rows[] = {
     {"a", "REC start/stop"}, {"b/n", "ISO +/-"}, {"c/v", "Shutter +/-"},
-    {"d/f", "Iris +/- (abre/fecha)"}, {"w/q", "WB Kelvin +/-"},
+    {"d/f", "Iris +/-"}, {"w/q", "WB Kelvin +/-"}, {"z/u", "Zoom -/+"},
+    {"r", "Menu VIDEO (fps/formato/LUT...)"},
     {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
-    {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"}, {"h", "Dump props"},
-    {"3", "SDIO v200<->v300 (RE)"},
-    {"4", "FPS 24/60/120 (D286, v300)"},
-    {"`", "Tela de inicio (Conectar/Sobre)"},
+    {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"},
+    {"3", "Fallback protocolo v200/v300"},
+    {"`", "Tela de inicio"},
   };
-  int y = 18;
+  int y = 17;
   for (auto& r : rows) {
     d.setTextColor(ACCENT, BG); d.setCursor(4, y);  d.print(r.k);
     d.setTextColor(TXT, BG);    d.setCursor(34, y); d.print(r.v);
-    y += 10;
+    y += 9;
   }
 }
 
@@ -263,7 +329,8 @@ void ScreenMain::drawSettings(const core::Settings& st, int sel,
   rows[1] = { "Cor de destaque", core::kAccents[st.accentIdx % core::kAccentCount].name };
   if (st.sleepSec() == 0) rows[2] = { "Descanso (sleep)", "Desligado" };
   else { snprintf(buf, sizeof(buf), "%us", st.sleepSec()); rows[2] = { "Descanso (sleep)", buf }; }
-  rows[3] = { "Frame rate", (s.fps == "--" ? String("(requer RE v300)") : s.fps) };
+  rows[3] = { "Frame rate", (s.fpsVal >= 0 ? videoLabel(0xD286, s.fpsVal)
+                                           : String("--")) };
   rows[4] = { "Conexao", s.model + " fw" + s.firmware };
 
   int y = 22;
@@ -280,6 +347,67 @@ void ScreenMain::drawSettings(const core::Settings& st, int sel,
   d.setTextColor(ACCENT, BG);
   d.setCursor(4, d.height() - 12);
   d.print("e/` = sair (salva)");
+}
+
+void ScreenMain::drawVideoMenu(const core::CameraSnapshot& s, int sel,
+                               bool inList, int listSel) {
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+
+  if (s.videoCount == 0) {
+    d.setCursor(4, 3); d.print("VIDEO");
+    d.setTextColor(DIM, BG);
+    d.setCursor(6, 40); d.print("Sem dados da camera ainda.");
+    d.setCursor(6, 54); d.print("Conecte (v300) e aguarde o poll.");
+    return;
+  }
+
+  if (!inList) {
+    // Nível 1: lista de itens com o valor atual à direita.
+    d.setCursor(4, 3); d.print("VIDEO");
+    d.setTextColor(DIM, BAR);
+    d.setCursor(d.width() - 78, 3); d.print(";/. Enter  r=sair");
+    int y = 18;
+    for (int i = 0; i < s.videoCount; ++i) {
+      const core::VideoItem& it = s.video[i];
+      bool selRow = (i == sel);
+      if (selRow) d.fillRect(0, y - 2, d.width(), 13, BAR);
+      d.setTextColor(selRow ? ACCENT : TXT, selRow ? BAR : BG);
+      d.setCursor(6, y); d.print(videoItemName(it.code));
+      String val = videoLabel(it.code, it.current);
+      d.setTextColor(selRow ? TXT : DIM, selRow ? BAR : BG);
+      d.setCursor(d.width() - d.textWidth(val.c_str()) - 6, y);
+      d.print(val.c_str());
+      y += 13;
+    }
+    return;
+  }
+
+  // Nível 2: opções válidas AGORA do item selecionado ("*" = valor atual).
+  const core::VideoItem& it = s.video[sel];
+  d.setCursor(4, 3); d.print(videoItemName(it.code));
+  d.setTextColor(DIM, BAR);
+  d.setCursor(d.width() - 82, 3); d.print("Enter=aplicar `=volta");
+  if (it.nOpts == 0) {
+    d.setTextColor(DIM, BG);
+    d.setCursor(6, 40); d.print("Sem opcoes neste modo.");
+    return;
+  }
+  int visible = 8, top = listSel - visible / 2;
+  if (top > int(it.nOpts) - visible) top = int(it.nOpts) - visible;
+  if (top < 0) top = 0;
+  int y = 18;
+  for (int i = top; i < int(it.nOpts) && i < top + visible; ++i) {
+    bool selRow = (i == listSel);
+    if (selRow) d.fillRect(0, y - 2, d.width(), 13, BAR);
+    d.setTextColor(selRow ? ACCENT : TXT, selRow ? BAR : BG);
+    d.setCursor(6, y);
+    d.print(videoLabel(it.code, it.opts[i]).c_str());
+    if (it.opts[i] == it.current) d.print("  *");   // valor atual na câmera
+    y += 13;
+  }
 }
 
 void ScreenMain::toast(const char* msg) {

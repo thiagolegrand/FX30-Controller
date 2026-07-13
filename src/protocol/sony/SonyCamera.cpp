@@ -162,15 +162,37 @@ ExtDeviceInfo parseExtDeviceInfo(const std::vector<uint8_t>& blob) {
   return info;
 }
 
+// Header plausível de prop no offset o? (code Sony + type PTP válido + gs/en
+// pequenos). Usado pela aceitação sequencial E pelo RESYNC.
+static bool plausibleHeader(const std::vector<uint8_t>& b, size_t o) {
+  if (o + 6 > b.size()) return false;
+  uint16_t c = uint16_t(b[o]) | (uint16_t(b[o + 1]) << 8);
+  uint16_t t = uint16_t(b[o + 2]) | (uint16_t(b[o + 3]) << 8);
+  bool sonyCode = (c >= 0x5000 && c <= 0x5FFF) || (c >= 0xD000 && c <= 0xDFFF);
+  bool okType = (t >= 0x0001 && t <= 0x000A) || t == 0xFFFF ||
+                (t >= 0x4001 && t <= 0x4006);
+  return sonyCode && okType && b[o + 4] <= 2 && b[o + 5] <= 2;
+}
+
 std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool doubledEnum) {
   // doubledEnum: no protocolo SDIO v300 (version 0x012C) o ENUM é DOBRADO — a
-  // lista {u16 count + count×valor} aparece DUAS vezes (idênticas nas amostras).
-  // No v200 (0x00C8, que o firmware usa hoje) é simples. RANGE é simples em ambos.
-  // Ver docs/RE_FX30_v300.md. Sem isso, o parser desalinha no 2º prop do v300.
+  // lista {u16 count + count×valor} aparece DUAS vezes (a 1ª pode vir VAZIA,
+  // ex. D00E; os valores reais ficam na 2ª). No v200 (0x00C8) é simples. RANGE
+  // é simples em ambos. Ver docs/RE_FX30_v300.md.
+  //
+  // RESYNC: o dump v300 real tem ~2 entradas irregulares (~prop 55, tipos ainda
+  // não mapeados). Sem resync o parse PARAVA ali e perdia D286/D241/D22C/etc —
+  // as props do menu Vídeo. Com resync (validado offline: 352/353) um prop
+  // ruim é pulado até o próximo header plausível e o resto é recuperado.
   std::vector<ExtProp> out;
-  ptp::PtpReader r(blob.data(), blob.size());
-  uint64_t count = r.u64();
-  for (uint64_t i = 0; i < count && r.ok(); ++i) {
+  if (blob.size() < 8) return out;
+  uint64_t count = 0;
+  for (int i = 0; i < 8; ++i) count |= uint64_t(blob[i]) << (8 * i);
+  if (count > 2048) return out;                    // sanidade em dado corrompido
+  size_t off = 8;
+
+  while (out.size() < count && off + 6 <= blob.size()) {
+    ptp::PtpReader r(blob.data() + off, blob.size() - off);
     ExtProp p;
     p.code   = r.u16();
     p.type   = r.u16();
@@ -179,17 +201,39 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool dou
     r.value(p.type);            // default (descartado)
     p.current = r.value(p.type);
     uint8_t form = r.u8();
-    if (form == ptp::FORM_RANGE) {
-      r.value(p.type); r.value(p.type); r.value(p.type);   // min/max/step
-    } else if (form == ptp::FORM_ENUM) {
+    p.formFlag = form;
+    bool good = r.ok();
+    if (good && form == ptp::FORM_RANGE) {
+      p.rangeMin  = r.value(p.type).i;
+      p.rangeMax  = r.value(p.type).i;
+      p.rangeStep = r.value(p.type).i;
+      good = r.ok();
+    } else if (good && form == ptp::FORM_ENUM) {
       const int reps = doubledEnum ? 2 : 1;
       for (int rep = 0; rep < reps && r.ok(); ++rep) {
+        const bool keep = p.enumVals.empty();   // 1ª lista, ou 1ª veio vazia
         uint16_t n = r.u16();
-        for (uint16_t k = 0; k < n && r.ok(); ++k) r.value(p.type);
+        if (n > 512) { good = false; break; }   // count absurdo = desalinhado
+        for (uint16_t k = 0; k < n && r.ok(); ++k) {
+          int64_t v = r.value(p.type).i;
+          if (keep) p.enumVals.push_back(v);
+        }
       }
+      good = good && r.ok();
+    } else if (good && form != ptp::FORM_NONE) {
+      good = false;                              // formFlag desconhecido
     }
-    if (!r.ok()) break;         // truncou no meio: descarta prop parcial
-    out.push_back(p);
+    // Aceita só se o parse fechou E o que vem depois parece outro prop (ou fim).
+    size_t next = off + r.offset();
+    if (good && (next >= blob.size() || plausibleHeader(blob, next))) {
+      out.push_back(std::move(p));
+      off = next;
+    } else {
+      // RESYNC: pula este prop e procura o próximo header plausível.
+      size_t o = off + 1;
+      while (o + 6 <= blob.size() && !plausibleHeader(blob, o)) ++o;
+      off = o;
+    }
   }
   return out;
 }
