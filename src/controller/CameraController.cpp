@@ -376,6 +376,31 @@ void CameraController::handle(Command cmd) {
     case Command::SHUTTER_DOWN:
     case Command::IRIS_UP:
     case Command::IRIS_DOWN: {
+      // v3.1: em modo ÂNGULO (D010=2), c/v andam pelo ENUM de ângulos do D00E
+      // (lista ao vivo, DECRESCENTE: 360.0°..5.6°). c (UP) = ângulo MENOR =
+      // mais escuro — mesma direção do speed+. O step do D20D não afeta o
+      // ângulo (D20D reporta OFF nesse modo — docs/RE_FX30_v300.md).
+      if (cmd == Command::SHUTTER_UP || cmd == Command::SHUTTER_DOWN) {
+        core::CameraSnapshot snap = _state.snapshot();
+        const core::VideoItem* md = nullptr; const core::VideoItem* an = nullptr;
+        for (uint8_t i = 0; i < snap.videoCount; ++i) {
+          if (snap.video[i].code == 0xD010) md = &snap.video[i];
+          if (snap.video[i].code == 0xD00E) an = &snap.video[i];
+        }
+        if (md && md->current == 2 && an && an->nOpts > 0) {
+          int idx = 0;
+          for (int i = 0; i < an->nOpts; ++i)
+            if (an->opts[i] == an->current) { idx = i; break; }
+          idx += (cmd == Command::SHUTTER_UP) ? +1 : -1;   // enum decrescente
+          if (idx < 0) idx = 0;
+          if (idx >= an->nOpts) idx = an->nOpts - 1;
+          bool ok = _cam.setExtProp(0xD00E, ptp::makeIntValue(an->type, an->opts[idx]));
+          Serial.printf("[ctrl] ANGULO -> %lld/1000 via 0x9205/D00E: %s\n",
+                        (long long)an->opts[idx], ok ? "aceito" : "RECUSADO");
+          refreshStatus();
+          break;
+        }
+      }
       // M5: ajuste por passo via 0x9207 + i8 ±1 (o absoluto via 0x9205 clampa
       // no máx/AUTO — ver docs/RE_FX30.md). Mesmo mecanismo p/ ISO/shutter/íris.
       uint16_t code; const char* name; int8_t d;

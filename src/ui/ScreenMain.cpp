@@ -303,13 +303,14 @@ void ScreenMain::drawHelp() {
     {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
     {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"},
     {"3", "Fallback protocolo v200/v300"},
+    {"G0", "Botao lateral: monitor on/off"},
     {"`", "Tela de inicio"},
   };
-  int y = 17;
+  int y = 16;
   for (auto& r : rows) {
     d.setTextColor(ACCENT, BG); d.setCursor(4, y);  d.print(r.k);
     d.setTextColor(TXT, BG);    d.setCursor(34, y); d.print(r.v);
-    y += 9;
+    y += 8;
   }
 }
 

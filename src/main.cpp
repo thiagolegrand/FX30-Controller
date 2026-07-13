@@ -42,6 +42,12 @@ hal::Power    g_power;
 ui::ScreenMain g_screen(g_disp);
 ui::Menus      g_menus(g_disp);
 
+// LED RGB do Cardputer (SK6812): G21 no Cardputer original; a doc do ADV não
+// publica o pino (lib oficial não expõe API de LED) — CONFIRMAR NO HW: se não
+// acender, trocar só esta constante. Aceso VERMELHO durante REC (funciona até
+// com o monitor apagado — o rail do LED segue energizado com brilho 0).
+static constexpr int kRecLedPin = 21;
+
 static uint8_t g_guid[16] = {0};
 static core::Phase g_lastPhase = core::Phase::BOOT;
 static uint32_t g_lastSig = 0;   // hash do último frame desenhado (anti-flicker)
@@ -407,6 +413,27 @@ void setup() {
 
 void loop() {
   M5Cardputer.update();
+
+  // v3.1: LED de REC — vermelho enquanto grava (estado local OU REC do corpo
+  // via D215). Roda ANTES do early-return do descanso: continua funcionando
+  // com o monitor apagado (é o ponto: saber que está gravando sem ligar a tela).
+  {
+    static bool ledRec = false;
+    bool rec = g_state.snapshot().recording;
+    if (rec != ledRec) {
+      ledRec = rec;
+      neopixelWrite(kRecLedPin, rec ? 80 : 0, 0, 0);
+    }
+  }
+
+  // v3.1: botão lateral (G0/BtnA, ao lado da tela) liga/desliga o monitor —
+  // economia de bateria em set. Qualquer tecla também acorda (lógica abaixo).
+  if (M5Cardputer.BtnA.wasPressed()) {
+    g_asleep = !g_asleep;
+    g_disp.setBrightnessPct(g_asleep ? 0 : g_settings.brightness);
+    g_lastActivityMs = millis();
+    g_lastSig = 0;
+  }
 
   // Teclado -> roteado por modo: descanso > setup Wi-Fi > config > ajuda > normal.
   char c;
