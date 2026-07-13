@@ -31,6 +31,7 @@ enum class Command : uint8_t {
   WB_DOWN,        // WB Kelvin -100
   LV_TOGGLE,      // M6: liga/desliga Live View (experimental)
   SDIO_VER_TOGGLE,// experimental: alterna handshake SDIO v200<->v300 e reconecta
+  FPS_CYCLE,      // experimental (v300): seta Rec Frame Rate 0xD286 (24/60/120p)
 };
 
 class CommandQueue {

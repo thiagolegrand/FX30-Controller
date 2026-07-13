@@ -236,6 +236,7 @@ void ScreenMain::drawHelp() {
     {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
     {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"}, {"h", "Dump props"},
     {"3", "SDIO v200<->v300 (RE)"},
+    {"4", "FPS 24/60/120 (D286, v300)"},
     {"`", "Tela de inicio (Conectar/Sobre)"},
   };
   int y = 18;

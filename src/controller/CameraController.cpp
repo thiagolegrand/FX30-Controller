@@ -374,6 +374,22 @@ void CameraController::handle(Command cmd) {
       break;
     }
 
+    case Command::FPS_CYCLE: {
+      // Experimental (v300): seta o Rec Frame Rate (0xD286) por valor ABSOLUTO
+      // (0x9205 SetExtDevicePropValue), ciclando 24p/60p/120p. D286 NÃO está nos
+      // 55 controls -> não é steppável (por isso 0x9205). Prova de controle:
+      // se a câmera trocar o fps, dominamos a config de vídeo. Ver RE_FX30_v300.md.
+      static const uint8_t kFps[3]      = {0x08, 0x0A, 0x17};   // índices do enum D286
+      static const char*   kFpsName[3]  = {"24p", "60p", "120p"};
+      static int idx = 1;                                       // começa em 60p
+      idx = (idx + 1) % 3;
+      bool ok = _cam.setExtProp(0xD286, ptp::makeIntValue(ptp::DT_UINT8, kFps[idx]));
+      Serial.printf("[ctrl] SET FPS %s (D286=0x%02X) via 0x9205: %s\n",
+                    kFpsName[idx], kFps[idx], ok ? "aceito" : "RECUSADO");
+      refreshStatus();
+      break;
+    }
+
     case Command::CONNECT:
     case Command::NONE:
     default:

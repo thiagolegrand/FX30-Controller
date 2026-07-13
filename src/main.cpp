@@ -280,6 +280,8 @@ static void onKey(char c) {
               uiToast("still (0xD2C2)...");break;
     case '3': g_queue.post(core::Command::SDIO_VER_TOGGLE);   // experimental v200<->v300
               uiToast("SDIO v200<->v300 (RE)"); break;
+    case '4': g_queue.post(core::Command::FPS_CYCLE);         // experimental: seta fps (v300)
+              uiToast("FPS 24/60/120 (D286)"); break;
     default: break;
   }
 }
