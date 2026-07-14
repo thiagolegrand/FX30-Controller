@@ -50,7 +50,7 @@ static String videoLabel(uint16_t code, int64_t v) {
       case 3: return "Active"; case 2: return "Standard"; case 1: return "Off"; } break;
     case 0xD0D6: switch (v) { case 1: return "Rec Run"; case 2: return "Free Run"; } break;
     case 0xD0D3: {  // TC: hh<<24|mm<<16|ss<<8|ff (binário) [CAP 2026-07-13]
-      if (v == core::kTcJamTimeOfDay) return "Hora do dia (jam)";
+      if (v == core::kTcTypeIn) return "Digitar TC...";
       uint32_t t = uint32_t(v);
       snprintf(buf, sizeof(buf), "%02u:%02u:%02u:%02u",
                unsigned(t >> 24), unsigned((t >> 16) & 0xFF),
@@ -123,9 +123,10 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s) {
     d.fillRect(0, 0, d.width(), 18, BAR);
     d.setTextColor(ACCENT, BAR);
     d.setCursor(4, 5); d.print("SONY FX30");
-    // TC no topo (D0D3); sem TC lido ainda, mostra CONNECTED como antes.
+    // TC PRESET no topo (D0D3). "TCp" porque a FX30 só publica o registrador
+    // de preset — o TC correndo não é exposto pelo protocolo [CAP 2026-07-13].
     if (s.tcVal != 0xFFFFFFFFu) {
-      String tc = "TC " + videoLabel(0xD0D3, int64_t(s.tcVal));
+      String tc = "TCp " + videoLabel(0xD0D3, int64_t(s.tcVal));
       d.setTextColor(TXT, BAR);
       d.setCursor(d.width() - d.textWidth(tc.c_str()) - 4, 5); d.print(tc.c_str());
     } else {
@@ -425,6 +426,31 @@ void ScreenMain::drawVideoMenu(const core::CameraSnapshot& s, int sel,
     if (it.opts[i] == it.current) d.print("  *");   // valor atual na câmera
     y += 13;
   }
+}
+
+void ScreenMain::drawTcEditor(const String& digits) {
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3); d.print("DIGITAR TC (hh:mm:ss:ff)");
+
+  // Monta hh:mm:ss:ff com os dígitos já digitados; faltantes viram '-'.
+  String shown;
+  for (int i = 0; i < 8; ++i) {
+    shown += (i < (int)digits.length()) ? digits[i] : '-';
+    if (i == 1 || i == 3 || i == 5) shown += ':';
+  }
+  d.setTextSize(2);
+  d.setTextColor(TXT, BG);
+  d.setCursor(30, 48); d.print(shown.c_str());
+  d.setTextSize(1);
+
+  d.setTextColor(DIM, BG);
+  d.setCursor(6, 84);  d.print("Digite os numeros (ex. 01000000)");
+  d.setCursor(6, 96);  d.print("Backspace apaga  Enter injeta");
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 12); d.print("` = cancelar");
 }
 
 void ScreenMain::toast(const char* msg) {

@@ -271,7 +271,7 @@ void CameraController::refreshStatus() {
       it.current = tcV;
       it.nOpts = 2;
       it.opts[0] = 0;                        // zerar
-      it.opts[1] = core::kTcJamTimeOfDay;    // hora do dia (calculada no set)
+      it.opts[1] = core::kTcTypeIn;          // digitar TC (editor na UI)
     }
   }
   if (const sony::ExtProp* p = sony::findExtProp(props, 0xD1D6)) {
@@ -493,29 +493,10 @@ void CameraController::handle(Command cmd) {
       // D286/fps ao vivo). O tipo vem do próprio dump (VideoItem.type).
       uint16_t code, type; int64_t v;
       if (!_state.takeSetRequest(code, type, v)) break;
-      if (code == 0xD0D3 && v == core::kTcJamTimeOfDay) {
-        // Jam sync: TC = hora do dia AGORA. Fonte primária: DateTime PTP padrão
-        // (0x5011, string "YYYYMMDDThhmmss" = hora LOCAL da câmera). Fallback:
-        // D1D6 — mas atenção, o D1D6 provou ser um timestamp PARADO (o 1º jam
-        // saiu 01:05 em plena noite), por isso o 0x5011 na frente.
-        uint32_t hh = 25, mm = 0, ss = 0;
-        ptp::PtpValue dt;
-        if (_cam.getPropValue(0x5011, ptp::DT_STR, dt) && dt.isStr &&
-            dt.s.size() >= 15 && dt.s[8] == 'T') {
-          hh = (dt.s[9] - '0') * 10 + (dt.s[10] - '0');
-          mm = (dt.s[11] - '0') * 10 + (dt.s[12] - '0');
-          ss = (dt.s[13] - '0') * 10 + (dt.s[14] - '0');
-          Serial.printf("[ctrl] TC jam via DateTime 0x5011 = '%s'\n", dt.s.c_str());
-        } else if (_lastClockMs != 0) {
-          uint64_t nowMs = _lastClockMs + (millis() - _lastClockReadMs);
-          uint32_t sod = uint32_t((nowMs / 1000ULL) % 86400ULL);
-          hh = sod / 3600; mm = (sod % 3600) / 60; ss = sod % 60;
-          Serial.println("[ctrl] TC jam: 0x5011 indisponivel, fallback D1D6");
-        }
-        if (hh > 23) { Serial.println("[ctrl] TC jam: sem fonte de hora"); break; }
-        v = int64_t((hh << 24) | (mm << 16) | (ss << 8));        // ff = 0
-        Serial.printf("[ctrl] TC jam -> %02u:%02u:%02u:00\n", hh, mm, ss);
-      }
+      // NOTA (v3.4): a tentativa de "jam com hora do dia" foi REMOVIDA — o
+      // GetDevicePropValue padrão (0x5011) DERRUBAVA a sessão SDIO (RECUSADO +
+      // reconexão, visto na serial 2026-07-13) e o D1D6 é um timestamp parado.
+      // O TC agora é digitado no editor da UI, que manda o valor pronto.
       bool ok = _cam.setExtProp(code, ptp::makeIntValue(type, v));
       Serial.printf("[ctrl] SET 0x%04X = %lld (DT_%04X) via 0x9205: %s\n",
                     code, (long long)v, type, ok ? "aceito" : "RECUSADO");

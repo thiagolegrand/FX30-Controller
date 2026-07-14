@@ -33,10 +33,11 @@ struct VideoItem {
 };
 static constexpr int kMaxVideoItems = 9;   // 8 props + TC Preset (sintético)
 
-// Opção sintética do item "TC Preset": injeta a HORA DO DIA (jam sync). O
-// controller recalcula o valor NO INSTANTE do set (relógio da câmera D1D6
-// extrapolado) — precisão de segundo, não do último poll.
-static constexpr int64_t kTcJamTimeOfDay = -2;
+// Opção sintética do item "TC Preset": abre o EDITOR de digitação (hh:mm:ss:ff
+// no teclado -> injeta via 0x9205). Tratada na UI, nunca chega ao controller.
+// (A ideia anterior de "hora do dia" morreu: a FX30 não tem fonte de hora
+// utilizável — 0x5011 derruba a sessão e D1D6 é um timestamp congelado.)
+static constexpr int64_t kTcTypeIn = -3;
 
 // Snapshot imutável entregue à UI (cópia sob lock).
 struct CameraSnapshot {

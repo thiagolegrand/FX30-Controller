@@ -162,6 +162,33 @@ static void pickerKey(char c) {
 struct VideoMenu { bool open = false; bool inList = false; int sel = 0; int lsel = 0; };
 static VideoMenu g_vm;
 
+// Editor de TC (v3.4): digita hhmmssff no teclado -> injeta no D0D3.
+static bool   g_tcEdit = false;
+static String g_tcDigits;
+static void uiToast(const char* msg);   // definido adiante
+
+static void tcEditorKey(char c, const core::CameraSnapshot& s) {
+  if (c == '`') { g_tcEdit = false; g_lastSig = 0; return; }
+  if (c >= '0' && c <= '9' && g_tcDigits.length() < 8) g_tcDigits += c;
+  else if (c == '\b' && g_tcDigits.length()) g_tcDigits.remove(g_tcDigits.length() - 1);
+  else if (c == '\r') {
+    // Completa com zeros à direita (ex. "0102" -> 01:02:00:00) e valida.
+    String d = g_tcDigits;
+    while (d.length() < 8) d += '0';
+    uint32_t hh = (d[0]-'0')*10 + (d[1]-'0'), mm = (d[2]-'0')*10 + (d[3]-'0');
+    uint32_t ss = (d[4]-'0')*10 + (d[5]-'0'), ff = (d[6]-'0')*10 + (d[7]-'0');
+    if (hh > 23 || mm > 59 || ss > 59 || ff > 119) { uiToast("TC invalido"); return; }
+    // type do D0D3 vem do item do menu (u32 no dump real).
+    uint16_t type = 0x0006;
+    for (uint8_t i = 0; i < s.videoCount; ++i)
+      if (s.video[i].code == 0xD0D3) type = s.video[i].type;
+    g_state.requestSet(0xD0D3, type, int64_t((hh << 24) | (mm << 16) | (ss << 8) | ff));
+    g_queue.post(core::Command::VIDEO_SET);
+    g_tcEdit = false;
+  }
+  g_lastSig = 0;
+}
+
 static void videoMenuKey(char c, const core::CameraSnapshot& s) {
   if (c == 'r' || (c == '`' && !g_vm.inList)) { g_vm.open = false; g_lastSig = 0; return; }
   if (!g_vm.inList) {
@@ -183,9 +210,14 @@ static void videoMenuKey(char c, const core::CameraSnapshot& s) {
     else if (c == '.') g_vm.lsel = (g_vm.lsel + 1) % N;
     else if (c == '`') g_vm.inList = false;
     else if (c == '\r' && it.nOpts) {
-      g_state.requestSet(it.code, it.type, it.opts[g_vm.lsel]);
-      g_queue.post(core::Command::VIDEO_SET);
-      g_vm.inList = false;   // volta pro nível 1; o poll traz o valor confirmado
+      if (it.opts[g_vm.lsel] == core::kTcTypeIn) {
+        // "Digitar TC...": abre o editor em vez de setar (tratado na UI).
+        g_tcEdit = true; g_tcDigits = ""; g_vm.inList = false;
+      } else {
+        g_state.requestSet(it.code, it.type, it.opts[g_vm.lsel]);
+        g_queue.post(core::Command::VIDEO_SET);
+        g_vm.inList = false;   // volta pro nível 1; o poll traz o valor confirmado
+      }
     }
   }
   g_lastSig = 0;
@@ -258,6 +290,7 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   mix(g_home); mix(g_homeSel);
   // v3.0: menu Vídeo + readouts do rodapé — repinta quando o poll confirma.
   mix(g_vm.open); mix(g_vm.inList); mix(g_vm.sel); mix(g_vm.lsel);
+  mix(g_tcEdit); mixStr(g_tcDigits);
   mix(s.videoCount);
   for (uint8_t i = 0; i < s.videoCount; ++i) {
     mix(uint32_t(s.video[i].current)); mix(s.video[i].nOpts);
@@ -354,6 +387,7 @@ static void render(const core::CameraSnapshot& s) {
   if (g_pk.mode == PK_PASS)    { g_screen.drawSetup(g_pk.chosen, g_pk.pass, 1); return; }
   if (g_pk.mode == PK_TYPESSID){ g_screen.drawSetup(g_pk.typed,  "",        0); return; }
   if (g_settingsMode)    { g_screen.drawSettings(g_settings, g_settingsSel, s); return; }
+  if (g_tcEdit)          { g_screen.drawTcEditor(g_tcDigits); return; }
   if (g_vm.open)         { g_screen.drawVideoMenu(s, g_vm.sel, g_vm.inList, g_vm.lsel); return; }
   if (g_help)            { g_screen.drawHelp(); return; }
 
@@ -448,6 +482,7 @@ void loop() {
     else if (g_home == HOME_MENU)  homeKey(c);
     else if (g_pk.mode != PK_OFF)  pickerKey(c);
     else if (g_settingsMode)       settingsKey(c);
+    else if (g_tcEdit)             tcEditorKey(c, g_state.snapshot());
     else if (g_vm.open)            videoMenuKey(c, g_state.snapshot());
     else if (c == '?')           { g_help = !g_help; g_lastSig = 0; }
     else if (g_help)             { g_help = false; g_lastSig = 0; }
