@@ -17,7 +17,8 @@ public:
 
   void drawConnecting(const char* msg);
   void drawError(const String& msg);
-  void drawMain(const core::CameraSnapshot& s);
+  // sel (v3.5): campo em destaque p/ navegação por setas (0=ISO 1=SH 2=IRIS 3=WB).
+  void drawMain(const core::CameraSnapshot& s, int sel);
   void drawProps(const core::CameraSnapshot& s);  // browser de props (tecla m)
   void drawSetup(const String& ssid, const String& pass, int field);  // senha Wi-Fi
   void drawWifiList(const std::vector<String>& items, int sel, bool scanning);

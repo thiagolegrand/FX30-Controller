@@ -146,6 +146,32 @@ ptpip::OpResult SonyCamera::fetchLiveViewFrame(uint32_t handle) {
                         /*timeoutMs=*/3000, /*maxDataLen=*/100 * 1024);
 }
 
+// ---- Playback (v3.5, experimental) ------------------------------------------
+std::vector<uint32_t> SonyCamera::getObjectHandles(uint32_t storageId) {
+  // Params padrão (ISO 15740): storageID, objectFormatCode (0=todos os
+  // formatos), associationOOH (0xFFFFFFFF=todos os objetos, sem filtrar pasta).
+  auto r = _link.transact(OP_GET_OBJECT_HANDLES, { storageId, 0, 0xFFFFFFFFu },
+                          {}, /*wantData=*/true, /*timeoutMs=*/5000,
+                          /*maxDataLen=*/32 * 1024);   // teto de RAM (sem PSRAM)
+  std::vector<uint32_t> out;
+  if (!r.ok || r.data.empty()) return out;
+  ptp::PtpReader rd(r.data.data(), r.data.size());
+  return rd.arrU32();
+}
+
+ptp::ObjectInfo SonyCamera::getObjectInfo(uint32_t handle) {
+  auto r = _link.transact(OP_GET_OBJECT_INFO, { handle }, {}, /*wantData=*/true,
+                          /*timeoutMs=*/5000);
+  if (!r.ok) return ptp::ObjectInfo{};
+  return ptp::parseObjectInfo(r.data);
+}
+
+ptpip::OpResult SonyCamera::getThumb(uint32_t handle) {
+  // Teto de 60 KB — miniaturas PTP costumam ficar bem abaixo disso.
+  return _link.transact(OP_GET_THUMB, { handle }, {}, /*wantData=*/true,
+                        /*timeoutMs=*/5000, /*maxDataLen=*/60 * 1024);
+}
+
 // ---- Parser do dump 0x9209 (formato Sony validado na FX30) ------------------
 ExtDeviceInfo parseExtDeviceInfo(const std::vector<uint8_t>& blob) {
   // Layout confirmado na FX30 (2026-07-09): u16 version + u32 n + n×u16 props

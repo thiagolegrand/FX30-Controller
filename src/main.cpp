@@ -55,6 +55,14 @@ static uint32_t g_toastMs = 0;   // quando o último toast foi mostrado
 static bool g_uiProps = false;   // tela do browser de props (tecla m)
 static bool g_help = false;      // tela de ajuda (tecla ?)
 
+// ---- Navegação por SETAS na tela principal (v3.5) --------------------------
+// As teclas ;/.,,// já são as "setas" físicas do Cardputer (cluster j-k-l-;
+// e m-,-.-/ no teclado — sem setas dedicadas no hardware). Antes só serviam
+// pra listas (Wi-Fi/Config/Video); agora também navegam+ajustam ISO/Shutter/
+// Iris/WB na tela principal, sem precisar decorar b/n c/v d/f w/q (que
+// continuam funcionando, para quem já tem o hábito).
+static int g_mainSel = 0;   // 0=ISO 1=SH 2=IRIS 3=WB
+
 // ---- Tela de INICIO (menu principal) ---------------------------------------
 // Boot cai aqui: Conectar / Configuracoes / Sobre. A tecla ` volta pra cá de
 // qualquer lugar (app, config, picker, sobre) — e daqui, ` fecha (volta ao app).
@@ -283,6 +291,7 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   auto mix = [&](uint32_t v) { h = (h ^ v) * 16777619u; };
   auto mixStr = [&](const String& str) { for (char c : str) mix(uint8_t(c)); };
   mix(uint32_t(s.phase)); mix(g_uiProps); mix(g_help); mix(s.recording);
+  mix(g_mainSel); mix(s.playback);   // v3.5: cursor de setas + modo Playback
   mix(g_settingsMode); mix(g_settingsSel); mix(g_settings.brightness);
   mix(g_settings.accentIdx); mix(g_settings.sleepIdx); mixStr(s.model); mixStr(s.firmware);
   mix(g_pk.mode); mix(g_pk.sel); mixStr(g_pk.chosen); mixStr(g_pk.pass); mixStr(g_pk.typed);
@@ -321,9 +330,11 @@ static void makeGuid() {
 // Toast seguro: em Live View a task de REDE é dona do display (toast junto
 // com drawJpg = deadlock do SPI, visto no HW); fora do LV, desenha sob lock.
 static void uiToast(const char* msg) {
-  if (g_state.snapshot().liveView) return;
+  core::CameraSnapshot snap = g_state.snapshot();
+  if (snap.liveView || snap.playback) return;   // rede é dona do display nesses modos
   g_disp.lock();
   g_screen.toast(msg);
+  g_disp.present();
   g_disp.unlock();
 }
 
@@ -362,14 +373,52 @@ static void onKey(char c) {
               uiToast("still (0xD2C2)...");break;
     case 'r': g_vm.open = true; g_vm.inList = false; g_vm.sel = 0;
               g_lastSig = 0;               break;   // menu Vídeo (v3.0)
-    case 'u': g_queue.post(core::Command::ZOOM_IN);
-              uiToast("zoom +");           break;
-    case 'z': g_queue.post(core::Command::ZOOM_OUT);
+    case '[': g_queue.post(core::Command::ZOOM_OUT);
               uiToast("zoom -");           break;
+    case ']': g_queue.post(core::Command::ZOOM_IN);
+              uiToast("zoom +");           break;
     case '3': g_queue.post(core::Command::SDIO_VER_TOGGLE);   // fallback v300<->v200
               uiToast("SDIO v300<->v200"); break;
+    case 'i': g_queue.post(core::Command::PLAYBACK_TOGGLE);
+              uiToast("Playback...");      break;
     default: break;
   }
+}
+
+// Setas na tela principal (v3.5): ;/. troca ISO<->SH<->IRIS<->WB (cima/baixo);
+// ,// ajusta o campo selecionado -1/+1 passo (mesmo Command das teclas antigas
+// b/n c/v d/f w/q). Espelha o padrão já usado em settingsKey().
+static void mainNavKey(char c) {
+  if (c == ';')      g_mainSel = (g_mainSel + 3) % 4;
+  else if (c == '.') g_mainSel = (g_mainSel + 1) % 4;
+  else if (c == ',' || c == '/') {
+    bool up = (c == '/');
+    switch (g_mainSel) {
+      case 0: g_queue.post(up ? core::Command::ISO_UP : core::Command::ISO_DOWN);
+              uiToast(up ? "ISO +1" : "ISO -1");                       break;
+      case 1: g_queue.post(up ? core::Command::SHUTTER_UP : core::Command::SHUTTER_DOWN);
+              uiToast(up ? "SHUTTER +1" : "SHUTTER -1");               break;
+      case 2: g_queue.post(up ? core::Command::IRIS_UP : core::Command::IRIS_DOWN);
+              uiToast(up ? "IRIS +1 (fecha)" : "IRIS -1 (abre)");      break;
+      default: g_queue.post(up ? core::Command::WB_UP : core::Command::WB_DOWN);
+              uiToast(up ? "WB +100K" : "WB -100K");                   break;
+    }
+  }
+  g_lastSig = 0;
+}
+
+// Setas no Playback (v3.5): ;/. ou ,// andam pro item anterior/próximo
+// (aceita os dois pares — não hà "ajuste de valor" aqui, só navegação).
+// ` fecha o Playback E volta pra tela de início (mesmo padrão do Live View).
+static void playbackKey(char c) {
+  if (c == '`') {
+    g_queue.post(core::Command::PLAYBACK_TOGGLE);
+    g_home = HOME_MENU; g_homeSel = 0; g_lastSig = 0;
+    return;
+  }
+  if (c == ';' || c == ',')      g_queue.post(core::Command::PLAYBACK_PREV);
+  else if (c == '.' || c == '/') g_queue.post(core::Command::PLAYBACK_NEXT);
+  g_lastSig = 0;
 }
 
 // Renderiza conforme a fase atual (chamado pelo loop de UI).
@@ -377,6 +426,8 @@ static void render(const core::CameraSnapshot& s) {
   // M6: em Live View a task de REDE desenha os frames; a UI não toca no
   // display (evita corrida). Teclas continuam funcionando (g = sair).
   if (s.liveView) return;
+  // v3.5 (Playback experimental): mesma regra — a rede desenha a miniatura.
+  if (s.playback) return;
 
   if (g_home == HOME_MENU)  { g_screen.drawHome(g_homeSel); return; }
   if (g_home == HOME_ABOUT) { g_screen.drawAbout();         return; }
@@ -400,7 +451,7 @@ static void render(const core::CameraSnapshot& s) {
       break;
     case core::Phase::READY:
       if (g_uiProps) g_screen.drawProps(s);
-      else           g_screen.drawMain(s);
+      else           g_screen.drawMain(s, g_mainSel);
       break;
     case core::Phase::ERROR:
       g_screen.drawError(s.status);
@@ -484,19 +535,25 @@ void loop() {
     else if (g_settingsMode)       settingsKey(c);
     else if (g_tcEdit)             tcEditorKey(c, g_state.snapshot());
     else if (g_vm.open)            videoMenuKey(c, g_state.snapshot());
+    else if (g_state.snapshot().playback) playbackKey(c);   // v3.5
     else if (c == '?')           { g_help = !g_help; g_lastSig = 0; }
     else if (g_help)             { g_help = false; g_lastSig = 0; }
     else if (c == '`')           {                       // volta pra tela de inicio
       if (g_state.snapshot().liveView) g_queue.post(core::Command::LV_TOGGLE);
       g_home = HOME_MENU; g_homeSel = 0; g_lastSig = 0;
     }
+    // v3.5: setas (;/.,,//) navegam+ajustam ISO/Shutter/Iris/WB na tela
+    // principal (fora do browser de props, que ainda não usa essas teclas).
+    else if (!g_uiProps && (c == ';' || c == '.' || c == ',' || c == '/')) {
+      mainNavKey(c);
+    }
     else                         { onKey(c); g_toastMs = millis(); }
   }
 
   // Tela de descanso: após o tempo configurado sem tecla, apaga o backlight
-  // (economia + anti burn-in). Não dorme durante o Live View nem na config.
+  // (economia + anti burn-in). Não dorme durante o Live View/Playback nem na config.
   if (!g_asleep && !g_settingsMode && !g_vm.open && g_pk.mode == PK_OFF && g_settings.sleepSec() > 0 &&
-      !g_state.snapshot().liveView &&
+      !g_state.snapshot().liveView && !g_state.snapshot().playback &&
       millis() - g_lastActivityMs > uint32_t(g_settings.sleepSec()) * 1000) {
     g_asleep = true;
     g_disp.setBrightnessPct(0);
@@ -515,8 +572,11 @@ void loop() {
   // fillScreen a cada 500 ms. Em REC o hash inclui o segundo do cronômetro.
   uint32_t sig = snapshotSig(s);
   if (sig != g_lastSig) {
-    g_disp.lock();          // display compartilhado com a task de rede (LV)
+    g_disp.lock();          // display compartilhado com a task de rede (LV/Playback)
     render(s);
+    // LV/Playback: a rede é dona do display e já manda o próprio present();
+    // render() nem desenha nesses modos (early return) — não pisar no frame dela.
+    if (!s.liveView && !s.playback) g_disp.present();
     g_disp.unlock();
     g_lastPhase = s.phase;
     g_lastSig = sig;

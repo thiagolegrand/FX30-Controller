@@ -29,6 +29,12 @@ inline void putPtpArrU16(std::vector<uint8_t>& b, const std::vector<uint16_t>& v
   for (uint16_t x : v) ptpip::putU16(b, x);
 }
 
+// Array PTP de handles (GetObjectHandles, 0x1007): u32 count + count*u32.
+inline void putPtpArrU32(std::vector<uint8_t>& b, const std::vector<uint32_t>& v) {
+  ptpip::putU32(b, uint32_t(v.size()));
+  for (uint32_t x : v) ptpip::putU32(b, x);
+}
+
 // Dataset DeviceInfo sintético (ISO 15740). Modelo = "ILME-FX30" (SINTÉTICO).
 inline std::vector<uint8_t> deviceInfoFixture() {
   std::vector<uint8_t> d;
@@ -94,6 +100,32 @@ inline std::vector<uint8_t> allExtPropsFixture() {
   // bloco opaco 2
   ptpip::putU16(d, 0xD201); ptpip::putU16(d, 0x0002); d.push_back(0x01);
   d.push_back(0x05);
+  return d;
+}
+
+// Dataset ObjectInfo sintético (ISO 15740, GetObjectInfo 0x1008). v3.5:
+// Playback experimental — filename/dimensões SINTÉTICOS, só p/ exercer o parser.
+inline std::vector<uint8_t> objectInfoFixture() {
+  std::vector<uint8_t> d;
+  ptpip::putU32(d, 0x00010001);     // StorageID (sintético)
+  ptpip::putU16(d, 0x3801);         // ObjectFormat = EXIF/JPEG
+  ptpip::putU16(d, 0);              // ProtectionStatus
+  ptpip::putU32(d, 5242880);        // ObjectCompressedSize (5 MB, sintético)
+  ptpip::putU16(d, 0x3808);         // ThumbFormat
+  ptpip::putU32(d, 12345);          // ThumbCompressedSize
+  ptpip::putU32(d, 160);            // ThumbPixWidth
+  ptpip::putU32(d, 120);            // ThumbPixHeight
+  ptpip::putU32(d, 3840);           // ImagePixWidth
+  ptpip::putU32(d, 2160);           // ImagePixHeight
+  ptpip::putU32(d, 24);             // ImageBitDepth
+  ptpip::putU32(d, 0);              // ParentObject
+  ptpip::putU16(d, 0);              // AssociationType
+  ptpip::putU32(d, 0);              // AssociationDesc
+  ptpip::putU32(d, 1);              // SequenceNumber
+  putPtpString(d, "DSC00001.JPG");  // Filename (SINTÉTICO)
+  putPtpString(d, "20260714T120000"); // CaptureDate (SINTÉTICO)
+  putPtpString(d, "");              // ModificationDate
+  putPtpString(d, "");              // Keywords
   return d;
 }
 

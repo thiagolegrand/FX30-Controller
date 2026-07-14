@@ -106,7 +106,7 @@ void ScreenMain::drawError(const String& msg) {
   d.setCursor(6, 78); d.print("Direct. Tecla ` = tela de inicio");
 }
 
-void ScreenMain::drawMain(const core::CameraSnapshot& s) {
+void ScreenMain::drawMain(const core::CameraSnapshot& s, int sel) {
   auto& d = _d.gfx();
   d.fillScreen(BG);
 
@@ -145,11 +145,15 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s) {
   for (int i = 0; i < 4; ++i) {
     int cx = (i % 2) ? 124 : 4;
     int cy = (i / 2) ? 72 : 26;
+    // v3.5: campo selecionado (navegação por setas) ganha uma faixa de fundo,
+    // igual ao destaque já usado em Settings/Video/Home — mesma linguagem visual.
+    bool selCell = (i == sel);
+    if (selCell) d.fillRect(cx - 2, cy - 2, 116, 34, BAR);
     d.setTextSize(1);
-    d.setTextColor(DIM, BG);
+    d.setTextColor(selCell ? ACCENT : DIM, selCell ? BAR : BG);
     d.setCursor(cx, cy); d.print(cells[i].label);
     d.setTextSize(2);
-    d.setTextColor(TXT, BG);
+    d.setTextColor(TXT, selCell ? BAR : BG);
     d.setCursor(cx, cy + 12); d.print(cells[i].val->c_str());
   }
   d.setTextSize(1);
@@ -172,7 +176,7 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s) {
 
   d.setTextColor(ACCENT, BG);
   d.setCursor(4, d.height() - 12);
-  d.print("a:REC r:video z/u:zoom  ?:ajuda");
+  d.print("a:REC r:vid []zoom setas ajusta");
 }
 
 void ScreenMain::drawProps(const core::CameraSnapshot& s) {
@@ -315,9 +319,11 @@ void ScreenMain::drawHelp() {
   d.setCursor(4, 3); d.print("TECLAS  (? volta)");
   struct { const char* k; const char* v; } rows[] = {
     {"a", "REC start/stop"}, {"b/n", "ISO +/-"}, {"c/v", "Shutter +/-"},
-    {"d/f", "Iris +/-"}, {"w/q", "WB Kelvin +/-"}, {"z/u", "Zoom -/+"},
+    {"d/f", "Iris +/-"}, {"w/q", "WB Kelvin +/-"}, {"[/]", "Zoom -/+"},
+    {"^v<>", "Setas: navega+ajusta ISO/SH/Iris/WB"},
     {"r", "Menu VIDEO (fps/formato/LUT...)"},
-    {"x", "Autofoco"}, {"g", "Live View"}, {"m", "Browser de props"},
+    {"x", "Autofoco"}, {"g", "Live View"}, {"i", "Playback (experimental)"},
+    {"m", "Browser de props"},
     {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"},
     {"3", "Fallback protocolo v200/v300"},
     {"G0", "Botao lateral: monitor on/off"},
@@ -327,7 +333,7 @@ void ScreenMain::drawHelp() {
   for (auto& r : rows) {
     d.setTextColor(ACCENT, BG); d.setCursor(4, y);  d.print(r.k);
     d.setTextColor(TXT, BG);    d.setCursor(34, y); d.print(r.v);
-    y += 8;
+    y += 7;   // 17 linhas agora (v3.5) — espaçamento mais apertado p/ caber
   }
 }
 

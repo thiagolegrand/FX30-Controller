@@ -34,6 +34,9 @@ enum class Command : uint8_t {
   VIDEO_SET,      // v3.0: aplica o set pendente do menu Vídeo (AppState::takeSetRequest)
   ZOOM_IN,        // v3.0: Clear Image Zoom +0.1x (D25C absoluto, clamp no range)
   ZOOM_OUT,       // v3.0: Clear Image Zoom -0.1x
+  PLAYBACK_TOGGLE,// v3.5: abre/fecha o browser de fotos/vídeos (PTP padrão, experimental)
+  PLAYBACK_NEXT,  // v3.5: próximo objeto da lista
+  PLAYBACK_PREV,  // v3.5: objeto anterior da lista
 };
 
 class CommandQueue {

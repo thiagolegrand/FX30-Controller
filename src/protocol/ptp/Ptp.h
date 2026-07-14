@@ -78,6 +78,10 @@ public:
   std::vector<uint16_t> arrU16();
   void skipArrU16();
 
+  // Array de handles (GetObjectHandles, 0x1007): u32 count + `count` u32.
+  // Mesma forma de array-com-contador do resto do PTP, só que de u32.
+  std::vector<uint32_t> arrU32();
+
   // Lê um valor escalar do tipo `dt` (inteiro com sinal estendido) ou string.
   PtpValue value(uint16_t dt);
 
@@ -142,6 +146,35 @@ DevicePropValue parseDevicePropValue(const std::vector<uint8_t>& data, uint16_t 
 
 // Serializa um PtpValue para a data phase de SetDevicePropValue (0x1016).
 void encodePtpValue(std::vector<uint8_t>& out, const PtpValue& v);
+
+// ---- ObjectInfo (ISO 15740, GetObjectInfo 0x1008) --------------------------
+// Playback (v3.5, experimental): navegação READ-ONLY dos objetos (fotos/vídeos)
+// já gravados no cartão, via operações PTP PADRÃO (não é código Sony nenhum —
+// mesma disciplina de evidência do resto do projeto: nada fabricado). Layout
+// do dataset é o da tabela ObjectInfo do ISO 15740 (fonte: [DOC], igual ao
+// DeviceInfo/DevicePropDesc acima). AINDA SEM CAPTURA [CAP] contra a FX30 real:
+// o handshake SDIO é proprietário Sony e pode ou não liberar os opcodes-padrão
+// de conteúdo (0x1004/0x1007/0x1008/0x100A) durante uma sessão de PC Remote —
+// só o hardware real confirma. Ver docs/RE_FX30.md.
+struct ObjectInfo {
+  uint32_t storageId           = 0;
+  uint16_t objectFormat        = 0;
+  uint32_t compressedSize      = 0;
+  uint16_t thumbFormat         = 0;
+  uint32_t thumbCompressedSize = 0;
+  uint32_t thumbPixWidth       = 0;
+  uint32_t thumbPixHeight      = 0;
+  uint32_t imagePixWidth       = 0;
+  uint32_t imagePixHeight      = 0;
+  uint32_t parentObject        = 0;
+  std::string filename;
+  std::string captureDate;
+  bool valid = false;
+};
+
+// Faz o parse de um ObjectInfo. valid=true se o header pôde ser lido inteiro
+// (robusto a dataset truncado, igual aos outros parsers desta camada).
+ObjectInfo parseObjectInfo(const std::vector<uint8_t>& data);
 
 // Helper para construir um PtpValue inteiro tipado.
 inline PtpValue makeIntValue(uint16_t dataType, int64_t i) {

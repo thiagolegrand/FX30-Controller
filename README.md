@@ -7,6 +7,11 @@ Controlador da **Sony FX30 (ILME-FX30)** rodando no **M5Stack Cardputer ADV**
 vivo na tela (Íris/Shutter/WB/ISO), REC start/stop e ajuste de ISO/Shutter por
 passo, tudo confirmado comportamentalmente na FX30 (fw 6.00).
 
+**v3.5 (2026-07-14, não testado na FX30 ainda):** zoom em `[`/`]`, navegação
+por SETAS (`;/.  ,//`) pra ISO/Shutter/Iris/WB na tela principal, tela sem
+flicker (sprite/double-buffer) e Playback experimental (`i`) pra rever fotos/
+vídeos do cartão sem tocar na câmera. Detalhes em [`PROGRESS.md`](PROGRESS.md).
+
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 Estado por milestone: [`PROGRESS.md`](PROGRESS.md).
 Achados de engenharia reversa (property/control codes reais): [`docs/RE_FX30.md`](docs/RE_FX30.md).
@@ -37,20 +42,32 @@ Para trocar de câmera depois, tecla **`k`**. (Alternativa de dev: preencher
 |---|---|---|
 | `a` | REC start/stop | ✅ confirmado na FX30 |
 | `b` / `n` | ISO +1 / −1 passo | ✅ confirmado |
-| `c` / `v` | Shutter +1 / −1 passo | ✅ confirmado (modo *speed*; em ângulo não responde) |
+| `c` / `v` | Shutter +1 / −1 passo (ou ÂNGULO, se o modo for Angle) | ✅ confirmado (modo *speed*; em ângulo não responde) |
 | `d` / `f` | Íris +1 / −1 passo | mecanismo idêntico; aguarda lente de íris eletrônica |
+| `w` / `q` | WB Kelvin +100 / −100 | ✅ |
+| `[` / `]` | Zoom OUT / IN (v3.5; era `u`/`z`) | mecanismo idêntico ao D25C já usado |
+| `;` `.`  `,` `/` | **Setas** (v3.5): `;/.` trocam o campo selecionado (ISO→SH→Iris→WB) na tela principal, `,//` ajustam -1/+1 no campo selecionado. Mesmas teclas já eram as "setas" do Wi-Fi/Config/Vídeo/Início — agora também funcionam na tela principal | não testado na FX30 ainda |
 | `x` | Autofoco (meio-clique 800 ms) | aceito no protocolo |
 | `s` | Still | aceito, **sem efeito em modo filme** |
-| `w` / `q` | WB Kelvin +100 / −100 | ✅ |
+| `r` | Menu VIDEO (fps/formato/rec/LUT/SteadyShot/TC/ângulo) | ✅ |
 | `g` | **Live View** (~3 fps) | ✅ |
+| `i` | **Playback** (v3.5, experimental): browser read-only das fotos/vídeos do cartão via PTP padrão (não é opcode Sony) — `` ` `` fecha, `;/.`/`,//` navegam | **não testado na FX30** — ver PROGRESS.md |
 | `m` | **Browser de props** (RE no aparelho; mudanças em destaque) | ✅ |
 | `k` | **Configurar Wi-Fi** (SSID/senha) | ✅ |
+| `e` | Configurações (brilho, cor, descanso) | ✅ |
 | `?` | **Ajuda** (mapa de teclas) | ✅ |
 | `h` | Dump de props (SD + serial) | ✅ |
 | `p` | Liga/desliga emissões de RE na serial | ✅ |
-| `` ` `` | Reconectar | ✅ |
+| `3` | Fallback protocolo SDIO v200/v300 | experimental |
+| `G0` (botão lateral) | Monitor on/off (economia de bateria) | ✅ |
+| `` ` `` | Reconectar / voltar pra tela de início (fecha Live View/Playback) | ✅ |
 
-Teclas de ajuste (`b/n c/v d/f w/q`) têm **auto-repeat** ao segurar.
+Teclas de ajuste (`b/n c/v d/f w/q [ ]`) têm **auto-repeat** ao segurar.
+
+**Sem flicker (v3.5):** o desenho agora vai pra um sprite off-screen em RAM
+(`M5Canvas`, ver `hal/Display.h`) que só é mandado pro painel físico de uma vez
+(`present()`) — antes cada repaint fazia `fillScreen` direto no LCD, visível
+como um flash preto sempre que algo mudava (poll de status, cronômetro de REC).
 
 ---
 

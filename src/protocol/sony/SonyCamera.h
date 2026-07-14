@@ -31,7 +31,11 @@ enum StdOp : uint16_t {
   OP_GET_DEVICE_INFO      = 0x1001,
   OP_OPEN_SESSION         = 0x1002,
   OP_CLOSE_SESSION        = 0x1003,
+  OP_GET_STORAGE_IDS      = 0x1004,
+  OP_GET_OBJECT_HANDLES   = 0x1007,
+  OP_GET_OBJECT_INFO      = 0x1008,
   OP_GET_OBJECT           = 0x1009,
+  OP_GET_THUMB            = 0x100A,
   OP_GET_DEVICE_PROP_DESC = 0x1014,
   OP_GET_DEVICE_PROP_VAL  = 0x1015,
   OP_SET_DEVICE_PROP_VAL  = 0x1016,
@@ -186,6 +190,14 @@ public:
   // M6 (experimental): busca um frame de Live View (GetObject no handle Sony).
   // Retorna o blob cru (JPEG com preâmbulo proprietário — procurar 0xFFD8).
   ptpip::OpResult fetchLiveViewFrame(uint32_t handle = SONY_LV_HANDLE);
+
+  // ---- Playback (v3.5, experimental): navegação PADRÃO ISO 15740 -----------
+  // READ-ONLY, sem opcode Sony nenhum — só GetObjectHandles/Info/Thumb.
+  // AINDA SEM [CAP] na FX30 real (ver comentário em Ptp.h::ObjectInfo).
+  // storageId = 0xFFFFFFFF (padrão) = "todos os armazenamentos".
+  std::vector<uint32_t> getObjectHandles(uint32_t storageId = 0xFFFFFFFFu);
+  ptp::ObjectInfo        getObjectInfo(uint32_t handle);
+  ptpip::OpResult        getThumb(uint32_t handle);
 
   bool recording() const { return _recording; }
 

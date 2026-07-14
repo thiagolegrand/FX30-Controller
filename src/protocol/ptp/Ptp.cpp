@@ -47,6 +47,19 @@ std::vector<uint16_t> PtpReader::arrU16() {
   return out;
 }
 
+std::vector<uint32_t> PtpReader::arrU32() {
+  std::vector<uint32_t> out;
+  uint32_t count = u32();
+  if (!_ok) return out;
+  out.reserve(count < 4096 ? count : 0);   // evita reserva absurda em dado ruim
+  for (uint32_t i = 0; i < count; ++i) {
+    uint32_t v = u32();
+    if (!_ok) break;
+    out.push_back(v);
+  }
+  return out;
+}
+
 void PtpReader::skipArrU16() {
   uint32_t count = u32();
   if (!_ok) return;
@@ -156,6 +169,35 @@ DevicePropValue parseDevicePropValue(const std::vector<uint8_t>& data, uint16_t 
   out.value = r.value(dataType);
   out.ok = r.ok();
   return out;
+}
+
+// ---- ObjectInfo ---------------------------------------------------------
+ObjectInfo parseObjectInfo(const std::vector<uint8_t>& data) {
+  ObjectInfo o;
+  PtpReader r(data.data(), data.size());
+
+  o.storageId      = r.u32();
+  o.objectFormat    = r.u16();
+  r.u16();                       // ProtectionStatus (não usado)
+  o.compressedSize  = r.u32();
+  o.thumbFormat     = r.u16();
+  o.thumbCompressedSize = r.u32();
+  o.thumbPixWidth   = r.u32();
+  o.thumbPixHeight  = r.u32();
+  o.imagePixWidth   = r.u32();
+  o.imagePixHeight  = r.u32();
+  r.u32();                       // ImageBitDepth (não usado)
+  o.parentObject    = r.u32();
+  r.u16();                       // AssociationType (não usado)
+  r.u32();                       // AssociationDesc (não usado)
+  r.u32();                       // SequenceNumber (não usado)
+  o.filename        = r.str();
+  o.captureDate     = r.str();
+  r.str();                       // ModificationDate (não usado)
+  r.str();                       // Keywords (não usado)
+
+  o.valid = r.ok();
+  return o;
 }
 
 void encodePtpValue(std::vector<uint8_t>& out, const PtpValue& v) {

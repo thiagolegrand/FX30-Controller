@@ -3,6 +3,33 @@
 Documento vivo: **feito / decisões de design / lista de `TODO(FX30)`**.
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 
+_v3.5 (2026-07-14) — 4 pedidos de UX/ergonomia, feitos de uma vez (ver "Decisões
+de design" e o [README](README.md#teclas-cardputer) pro mapa de teclas atualizado):_
+
+1. **Zoom em `[`/`]`** (era `u`/`z`) — `[` = zoom OUT, `]` = zoom IN (convenção
+   tipo Photoshop: colchete esquerdo diminui, direito aumenta). Segurar repete
+   (mesmo auto-repeat de antes).
+2. **Navegação por SETAS na tela principal** — as teclas `;` `.` `,` `/` (o
+   cluster que já fazia de seta em Wi-Fi/Config/Vídeo/Início) agora TAMBÉM
+   navegam+ajustam ISO/Shutter/Iris/WB direto na tela principal: `;`/`.`
+   trocam qual campo está selecionado (com destaque visual), `,`/`/` ajustam
+   -1/+1 no campo selecionado. As teclas antigas (`b/n c/v d/f w/q`) continuam
+   funcionando iguais — isto é aditivo, não substituição.
+3. **Fim do flicker** — trocado desenho direto no painel por um **sprite
+   off-screen (double buffer)**: todo desenho agora vai pra um `M5Canvas` em
+   RAM; um `present()` manda o frame PRONTO pro painel de uma vez (um burst
+   SPI contínuo), nunca expondo um `fillScreen` preto por um instante como
+   antes. Detalhe em "Decisões de design" #6 abaixo.
+4. **Playback experimental (`i`)** — browser READ-ONLY dos objetos (fotos/
+   vídeos) já gravados no cartão, via operações PTP **padrão** (ISO 15740:
+   `GetObjectHandles` 0x1007, `GetObjectInfo` 0x1008, `GetThumb` 0x100A) —
+   **nenhum opcode Sony inventado**. Mostra nome do arquivo + miniatura
+   (best-effort). `` ` `` fecha, `;/.` ou `,//` navegam entre os itens.
+   **SEM CAPTURA [CAP] contra a FX30 real ainda** — pode ser que o handshake
+   SDIO restrinja esses opcodes durante uma sessão de PC Remote; o app
+   detecta isso (`GetDeviceInfo.operationsSupported`) e avisa na tela em vez
+   de travar. Reporte o que aconteceu (mensagem na tela + log `[pb]` na serial).
+
 _Última atualização: 2026-07-10 (v2.0 — release: **config de Wi-Fi no aparelho**
 (tela de digitação → NVS, tecla `k`; primeiro boot sem creds abre o setup),
 **tela de ajuda** (`?`), **serial limpa** ([diff]/RE atrás da tecla `p`),
@@ -39,10 +66,13 @@ Legenda: 🟢 pronto/verde · 🟡 parcial · ⬜ não iniciado.
 Rodado com `make test` (clang++ 17, sem PlatformIO):
 
 ```
-[ PASS ]  93 checks, 0 failures
+[ PASS ]  181 checks, 0 failures
 ```
 
-Cobre:
+Cobre (além do histórico v1.x/v2.x/v3.x já testado):
+- **v3.5**: parser `ObjectInfo` (GetObjectInfo 0x1008 — nome/dimensões do
+  Playback) com dataset sintético + robustez a truncamento; `PtpReader::arrU32`
+  (array de handles do GetObjectHandles 0x1007) com robustez a truncamento.
 - **Framing PTP-IP** — round-trip `encode/decode`, helpers LE (16/32/64), guardas de cabeçalho.
 - **Parser `DeviceInfo`** (ISO 15740) — strings + arrays + `supportsOperation/Property`.
 - **Parser `DevicePropDesc`** — formas ENUM e RANGE, inteiros **com sinal** (INT16 negativo), robustez a dataset truncado (sem estouro de limites).
@@ -66,13 +96,17 @@ Rodado com `python3`:
 
 ## O que NÃO foi verificado aqui (e por quê)
 
-- **Build `-e cardputer-adv`**: este ambiente **não tem PlatformIO nem o toolchain
-  ESP32-S3** (nem as libs `M5Cardputer`). A camada Arduino (`main.cpp`, `hal/`, `ui/`,
-  `net/`, `storage/`, `controller/`) foi escrita de forma idiomática mas **precisa de
-  `pio run -e cardputer-adv` na sua máquina** para fechar o M0. Reporte aqui warnings/erros.
-- **`pio test -e native`**: idem (sem PlatformIO). O equivalente **é** `make test`,
-  que compila os MESMOS arquivos portáveis + testes com clang++. O env `native` do
-  `platformio.ini` está configurado para quando você tiver o PIO.
+- **Build `-e cardputer-adv`**: a partir de 2026-07-14 este ambiente **TEM**
+  PlatformIO + toolchain ESP32-S3 instalados (`~/.local/bin/pio`, libdeps em
+  `.pio/libdeps/cardputer-adv/`), então `pio run -e cardputer-adv` roda e foi
+  usado pra validar as mudanças do v3.5 — **compilou limpo** (só 2 warnings
+  pré-existentes de `inline variable` em C++17, inofensivos), RAM estática
+  16.7% (54640/327680 B), Flash 30.3%. Isso confirma SINTAXE/TIPOS, não
+  comportamento: **nenhuma mudança do v3.5 foi testada na FX30 real** (sem
+  hardware neste ambiente) — Playback em especial precisa de validação com a
+  câmera (ver item 4 no topo do arquivo). Reporte aqui o que acontecer no HW.
+- **`pio test -e native`**: não rodado neste ambiente (usamos `make test`, que
+  compila os MESMOS arquivos portáveis + testes com clang++ e dá o mesmo resultado).
 - **Diagnóstico de conexão v1.2** (`controller/CameraController.cpp`, `main.cpp`):
   logs `[net]` no Serial (115200), validação de gateway `0.0.0.0` e retry no socket de
   comando. É camada Arduino → **só compila/roda na sua máquina**. Fluxo de teste:
@@ -103,6 +137,36 @@ Rodado com `python3`:
 5. **Concorrência**: task de rede (`CameraController`, core 0) separada da UI (loop, core 1),
    comunicando por `CommandQueue` (FreeRTOS) + `AppState` (mutex). A UI nunca bloqueia.
 
+6. **v3.5 — sprite off-screen em vez de dirty-rect** (fix do flicker). Duas
+   formas de eliminar o flicker: (a) dirty-rect (só redesenhar as regiões que
+   mudaram) ou (b) double buffer (desenhar tudo num sprite em RAM, mandar de
+   uma vez). Escolhido (b): o código de desenho (`ui/ScreenMain.cpp`) já é
+   "redesenha a tela inteira" em todo lugar — dirty-rect exigiria reescrever
+   CADA `drawXxx()` pra saber quais sub-regiões mudaram (alto risco de
+   regressão numa noite sem hardware pra testar). Com o sprite, a mudança
+   ficou **inteira em `hal/Display.h`**: `gfx()` passou a devolver o sprite
+   (`M5Canvas`, mesma API de desenho de sempre — `LGFX_Sprite` e `LGFX_Device`
+   compartilham a base `lgfx::LGFXBase`) e um `present()` novo manda o frame
+   pronto pro painel. Nenhuma tela em `ui/ScreenMain.cpp` precisou mudar.
+   Custo: ~63 KB de RAM fixos pro sprite 240×135×16bpp (sem PSRAM — a ESP32-S3
+   FN8 tem 320 KB, e o build ficou em 16.7% de uso estático; não deve apertar,
+   mas é o primeiro lugar a olhar se sobrar pouco heap em runtime).
+
+7. **v3.5 — Playback via PTP padrão, não opcode Sony**. O pedido era "revisar
+   fotos/vídeos quando a câmera está de difícil acesso". Duas rotas possíveis:
+   (a) mandar um control code Sony ainda não identificado (`0xD2C3/C4/C7/C9/
+   CD/CE/CF/D0` — anunciados no 0x9202 mas sem significado confirmado) na
+   esperança de que algum seja "abrir Playback no corpo"; ou (b) usar as
+   operações **padrão** ISO 15740 de navegação de objetos (`GetObjectHandles`
+   0x1007, `GetObjectInfo` 0x1008, `GetThumb` 0x100A) pra buscar e mostrar as
+   fotos/vídeos DIRETO na telinha do Cardputer. Escolhido (b): é read-only
+   (zero risco de acionar sem querer alguma função desconhecida na câmera —
+   ex. apagar/formatar), documentado pelo padrão PTP (sem fabricar semântica),
+   e entrega o que foi pedido sem precisar tocar a câmera. Contra: incerto se
+   a sessão SDIO da Sony libera esses opcodes durante PC Remote — por isso o
+   código checa `GetDeviceInfo.operationsSupported` antes de tentar e mostra
+   um aviso claro na tela em vez de simplesmente falhar calado.
+
 ---
 
 ## Lista viva de `TODO(FX30)` (destrava com captura Wireshark — ver docs/RE_FX30.md)
@@ -114,6 +178,7 @@ Rodado com `python3`:
 | `sony/SonyCamera.h::SonyControlCode` | Control codes REC/Shutter/AF (hoje `0xFFFF`) | **sem fonte — só captura** |
 | `sony/SonyCamera.cpp::recStart/recStop/triggerShutter/autofocus` | Payload on/off por control | Alpha-Fairy (padrão on/off por byte) |
 | props de status/set (ISO/WB/FPS/Iris/Shutter) | property codes + formatos FX30 | Function List do SDK + captura |
+| `sony/SonyCamera.cpp::getObjectHandles/getObjectInfo/getThumb` (v3.5) | Confirmar se a FX30 libera 0x1007/0x1008/0x100A durante sessão PC Remote (SDIO) — testar tecla `i` no HW e colar aqui o log `[pb]` | ISO 15740 padrão (não é Sony) — `[CAP]` pendente contra a FX30 |
 
 **Regra:** nada acima entra como "real" sem fonte citada **ou** vira `TODO(FX30)`. Ao
 confirmar por captura, atualizar a tabela do relatório (§6) e este arquivo.

@@ -59,6 +59,9 @@ private:
   void dumpBlobToSerial(const char* tag, const std::vector<uint8_t>& data);
   void lvTick();              // M6: busca+desenha um frame de Live View
   void refreshStatus();       // M4: lê props 0x9209 -> AppState (ISO/SH/Iris/WB)
+  void pbOpen();              // v3.5: abre o Playback (GetObjectHandles) + desenha
+  void pbShow();              // v3.5: busca ObjectInfo/Thumb do item atual + desenha
+  void pbDraw();              // v3.5: desenha o frame atual do Playback (rede é dona do display, como o LV)
 
   core::AppState&       _state;
   core::CommandQueue&   _queue;
@@ -102,6 +105,19 @@ private:
   bool     _lvUseHttp = false;     // LV via HTTP DESLIGADO (instabiliza PTP; RE futura)
   uint32_t _evtC203 = 0;           // contador do flood de PropertyChanged
   uint32_t _evtSummaryMs = 0;
+
+  // Playback (v3.5, experimental): browser READ-ONLY dos objetos do cartão via
+  // PTP padrão (GetObjectHandles/Info/Thumb) — ver comentário em Ptp.h.
+  ptp::DeviceInfo _deviceInfo;     // GetDeviceInfo completo (p/ checar operationsSupported)
+  bool     _pbOpen = false;        // Playback ativo (tecla `i`)
+  std::vector<uint32_t> _pbHandles;// objetos encontrados no último GetObjectHandles
+  int      _pbIndex = 0;           // item atual em _pbHandles
+  String   _pbName;                // nome do arquivo atual (ObjectInfo.filename)
+  String   _pbErr;                 // motivo do "sem objetos" p/ mostrar na tela
+  uint32_t _pbImgW = 0, _pbImgH = 0;   // dimensões da imagem (ObjectInfo, RE)
+  std::vector<uint8_t> _pbThumb;   // miniatura JPEG crua do item atual (best-effort)
+  size_t   _pbThumbSoi = 0;        // offset do SOI (0xFFD8) dentro de _pbThumb
+  bool     _pbThumbOk = false;     // achou um JPEG válido na miniatura
 
   // Diff de props: valores do poll anterior. Dimensionado p/ o catálogo v300
   // (a FX30 anuncia 353 props) — o [diff] cobre TODAS, não só as 26 da UI.

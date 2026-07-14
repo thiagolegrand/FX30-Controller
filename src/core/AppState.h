@@ -45,6 +45,7 @@ struct CameraSnapshot {
   bool    recording = false;
   uint32_t recStartMs = 0;        // millis() do REC start (0 = parado)
   bool    liveView = false;       // M6: rede está desenhando LV na tela
+  bool    playback = false;       // v3.5: rede está desenhando o browser de Playback
   String  status;                 // mensagem de erro/estado
   // Identificação (M1/M2)
   String  model = "--";

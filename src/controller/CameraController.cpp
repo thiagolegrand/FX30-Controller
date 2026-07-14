@@ -118,6 +118,7 @@ bool CameraController::connectFlow() {
 
   // ---- 5) Smoke test: GetDeviceInfo padrão (vale mesmo sem o 2º handshake) --
   ptp::DeviceInfo info = _cam.getDeviceInfo();
+  _deviceInfo = info;   // guardado inteiro p/ o Playback checar operationsSupported
   uint32_t conn = _link.connectionNumber();
   Serial.printf("[net] DeviceInfo valid=%d  model='%s'  fw='%s'\n",
                 int(info.valid), info.model.c_str(), info.deviceVersion.c_str());
@@ -535,11 +536,139 @@ void CameraController::handle(Command cmd) {
       break;
     }
 
+    case Command::PLAYBACK_TOGGLE: {
+      _pbOpen = !_pbOpen;
+      _state.update([&](core::CameraSnapshot& s){ s.playback = _pbOpen; });
+      if (_pbOpen) pbOpen();
+      break;
+    }
+
+    case Command::PLAYBACK_NEXT:
+    case Command::PLAYBACK_PREV: {
+      if (!_pbOpen || _pbHandles.empty()) break;
+      int n = int(_pbHandles.size());
+      _pbIndex = (_pbIndex + (cmd == Command::PLAYBACK_NEXT ? 1 : -1) + n) % n;
+      pbShow();
+      break;
+    }
+
     case Command::CONNECT:
     case Command::NONE:
     default:
       break;
   }
+}
+
+void CameraController::pbOpen() {
+  // v3.5 (experimental): antes de tentar, checa se a câmera ANUNCIA os opcodes
+  // padrão de navegação de objetos no GetDeviceInfo (operationsSupported) —
+  // evita um transact() cego contra uma sessão que pode não liberar isso
+  // (o handshake SDIO é proprietário Sony; PC Remote pode restringir conteúdo).
+  _pbHandles.clear(); _pbIndex = 0; _pbName = ""; _pbErr = "";
+  _pbThumbOk = false; _pbThumb.clear();
+  bool announced = _deviceInfo.valid &&
+                   _deviceInfo.supportsOperation(sony::OP_GET_OBJECT_HANDLES);
+  if (_deviceInfo.valid && !announced) {
+    _pbErr = "Camera nao anuncia GetObjectHandles (0x1007)";
+    Serial.println("[pb] AVISO: 0x1007 fora de operationsSupported — tentando mesmo assim");
+  }
+  Serial.println("[pb] abrindo playback: GetObjectHandles...");
+  _pbHandles = _cam.getObjectHandles();
+  Serial.printf("[pb] %u objeto(s) encontrado(s)\n", (unsigned)_pbHandles.size());
+  if (_pbHandles.empty() && _pbErr.length() == 0)
+    _pbErr = "0 objetos (cartao vazio, ou operacao nao suportada nesta sessao)";
+  // Mais recente primeiro é só um palpite razoável (handles costumam crescer
+  // na ordem de captura) — sem [CAP] pra confirmar a ordem real na FX30.
+  if (!_pbHandles.empty()) _pbIndex = int(_pbHandles.size()) - 1;
+  pbShow();
+}
+
+void CameraController::pbShow() {
+  _pbThumbOk = false; _pbThumb.clear();
+  if (_pbHandles.empty()) { pbDraw(); return; }
+
+  uint32_t h = _pbHandles[_pbIndex];
+  ptp::ObjectInfo info = _cam.getObjectInfo(h);
+  _pbName = info.valid && !info.filename.empty() ? String(info.filename.c_str())
+                                                  : String("(sem nome)");
+  _pbImgW = info.imagePixWidth; _pbImgH = info.imagePixHeight;
+  Serial.printf("[pb] #%d/%d handle=0x%08lX name=%s %ux%u fmt=0x%04X\n",
+                _pbIndex + 1, int(_pbHandles.size()), (unsigned long)h,
+                _pbName.c_str(), (unsigned)info.imagePixWidth,
+                (unsigned)info.imagePixHeight, info.objectFormat);
+
+  // Miniatura best-effort: mesma técnica de achar o SOI (0xFFD8) do Live View,
+  // já que não sabemos se a miniatura vem com preâmbulo. Falha = mostra só o
+  // nome (sem imagem), nunca trava a navegação.
+  ptpip::OpResult th = _cam.getThumb(h);
+  if (th.ok && !th.data.empty()) {
+    size_t lim = th.data.size() < 512 ? th.data.size() : 512;
+    for (size_t i = 0; i + 1 < lim; ++i) {
+      if (th.data[i] == 0xFF && th.data[i + 1] == 0xD8) {
+        _pbThumb = std::move(th.data);
+        _pbThumbSoi = i;
+        _pbThumbOk = true;
+        break;
+      }
+    }
+    if (!_pbThumbOk)
+      Serial.printf("[pb] miniatura sem SOI JPEG (len=%u) — mostrando so o nome\n",
+                    (unsigned)th.data.size());
+  } else {
+    Serial.printf("[pb] GetThumb falhou rc=0x%04X\n", th.responseCode);
+  }
+  pbDraw();
+}
+
+void CameraController::pbDraw() {
+  // Mesma exceção do Live View: enquanto o Playback está aberto, a task de
+  // REDE é dona do display (a UI vê s.playback e não desenha — main.cpp).
+  if (!_disp) return;
+  using namespace hal::color;
+  _disp->lock();
+  auto& d = _disp->gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3);
+  if (_pbHandles.empty()) d.print("PLAYBACK (experimental)");
+  else d.printf("PLAYBACK  %d/%d", _pbIndex + 1, int(_pbHandles.size()));
+
+  if (_pbHandles.empty()) {
+    d.setTextColor(DIM, BG);
+    d.setCursor(6, 40);
+    d.print(_pbErr.length() ? _pbErr.c_str() : "Nenhum objeto.");
+    d.setCursor(6, 56);
+    d.print("Sem captura [CAP] contra a FX30 real ainda --");
+    d.setCursor(6, 66);
+    d.print("reporte no serial ([pb]) o que aconteceu.");
+  } else {
+    if (_pbThumbOk) {
+      // Escala pra caber numa caixa central ~180x90 a partir das dimensões da
+      // IMAGEM cheia (ObjectInfo) — a miniatura normalmente segue a mesma
+      // proporção. Sem info de tamanho -> desenha 1:1 (pode cortar).
+      float scale = 1.0f;
+      if (_pbImgW && _pbImgH) {
+        float sx = 180.0f / float(_pbImgW), sy = 90.0f / float(_pbImgH);
+        scale = sx < sy ? sx : sy;
+        if (scale <= 0.0f || scale > 4.0f) scale = 1.0f;
+      }
+      d.drawJpg(_pbThumb.data() + _pbThumbSoi, _pbThumb.size() - _pbThumbSoi,
+                30, 16, 180, 90, 0, 0, scale);
+    } else {
+      d.setTextColor(DIM, BG);
+      d.setCursor(6, 50); d.print("(sem miniatura)");
+    }
+    d.setTextColor(TXT, BG);
+    d.setCursor(4, 112);
+    d.print(_pbName.c_str());
+  }
+
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 12);
+  d.print("setas: navega   ` = sair");
+  _disp->present();
+  _disp->unlock();
 }
 
 void CameraController::lvTick() {
@@ -593,10 +722,13 @@ void CameraController::lvTick() {
   uint32_t tDraw0 = millis();
   if (_disp) {
     // 640x360 (LV 16:9 da Sony) * 0.375 = 240x135 -> tela exata.
-    // lock(): o M5GFX não é thread-safe (deadlock com toast da UI, visto no HW).
+    // lock(): o sprite compartilhado não é thread-safe (deadlock com toast da
+    // UI, visto no HW). present() manda o frame decodificado pro painel de uma
+    // vez (v3.5: elimina o tearing que dava pra ver com o draw direto no SPI).
     _disp->lock();
     _disp->gfx().drawJpg(r.data.data() + soi, r.data.size() - soi,
                          0, 0, 240, 135, 0, 0, 0.375f);
+    _disp->present();
     _disp->unlock();
   }
   uint32_t tDraw = millis() - tDraw0;
