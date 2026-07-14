@@ -310,11 +310,7 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
     mix(uint32_t(s.video[i].current)); mix(s.video[i].nOpts);
   }
   mix(uint32_t(s.fpsVal)); mix(uint32_t(s.fmtVal)); mix(uint32_t(s.lutVal));
-  mix(s.recMinutes); mix(s.zoomPos); mix(s.tcVal);
-  // TC sintetizado (Free Run) tica 1x/s: inclui o segundo corrente no hash
-  // p/ repintar — sem flicker, o frame vai pronto pelo sprite.
-  if (s.tcRunVal == 2 && s.tcBaseVal != 0xFFFFFFFFu)
-    mix((millis() - s.tcBaseMs) / 1000u);
+  mix(s.recMinutes); mix(s.zoomPos); mix(s.tcVal); mix(uint32_t(s.camBattery));
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
   // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.
@@ -389,6 +385,8 @@ static void onKey(char c) {
               uiToast("zoom +");           break;
     case '3': g_queue.post(core::Command::SDIO_VER_TOGGLE);   // fallback v300<->v200
               uiToast("SDIO v300<->v200"); break;
+    case 'o': g_queue.post(core::Command::SDIO_PROBE);        // RE: caca ao TC real
+              uiToast("sonda SDIO (RE)...");  break;
     case 'i': g_queue.post(core::Command::PLAYBACK_TOGGLE);
               uiToast("Playback...");      break;
     default: break;

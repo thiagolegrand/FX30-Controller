@@ -206,6 +206,7 @@ void CameraController::refreshStatus() {
   uint16_t recMin = 0xFFFF;
   uint32_t tcV = 0xFFFFFFFF; uint16_t tcType = 0x0006;
   int64_t tcRunV = -1;
+  int camBat = -1;   // D218 = BatteryLevel da câmera ([EX] libgphoto2)
   uint32_t zPos = 0, zMin = 1000, zMax = 1000, zStep = 100;
   uint16_t zType = 0;
   bool bodyRec = false;
@@ -281,6 +282,7 @@ void CameraController::refreshStatus() {
       case 0xD22C: lutV = p.current.i;                          break;
       case 0xD0D6: tcRunV = p.current.i;                        break;
       case 0xD0D3: tcV = v32; tcType = p.type;                  break;
+      case 0xD218: camBat = int(p.current.i);                   break;
       case 0xD1D6: _lastClockMs = uint64_t(p.current.i);
                    _lastClockReadMs = millis();                 break;
       case 0xD25C:
@@ -382,6 +384,7 @@ void CameraController::refreshStatus() {
     s.tcVal = tcV;
     s.tcRunVal = tcRunV;
     if (tcRebase) { s.tcBaseVal = tcV; s.tcBaseMs = millis(); }
+    s.camBattery = camBat;
   });
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s  tc=%08lX tcrun=%ld  heap=%u\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str(),
@@ -590,6 +593,31 @@ void CameraController::handle(Command cmd) {
         });
       }
       refreshStatus();   // relê: a tela mostra o valor que a câmera CONFIRMOU
+      break;
+    }
+
+    case Command::SDIO_PROBE: {
+      // RE (v3.7): sonda READ-ONLY dos opcodes SDIO nunca explorados — caça a
+      // uma fonte REAL do TC correndo (o 0x9209 não tem: nenhum prop tica).
+      // Sem data phase de saída; pior caso conhecido = sessão cai e o warm-up
+      // reconecta. Aperte 2x com ~5s de intervalo: um campo que MUDAR entre as
+      // duas rodadas é candidato a contador (TC!).
+      static const uint16_t kProbe[] = {0x9203, 0x9204, 0x9206, 0x9208,
+                                        0x920B, 0x920C, 0x920D};
+      for (uint16_t op : kProbe) {
+        ptpip::OpResult pr = _cam.probeOp(op);
+        Serial.printf("[probe] op=0x%04X ok=%d rc=0x%04X len=%u data:",
+                      op, int(pr.ok), pr.responseCode, (unsigned)pr.data.size());
+        for (size_t i = 0; i < pr.data.size() && i < 32; ++i)
+          Serial.printf("%02X", pr.data[i]);
+        Serial.println();
+        if (!_link.isConnected()) {
+          Serial.printf("[probe] 0x%04X derrubou a sessao — parando a sonda\n", op);
+          break;
+        }
+        delay(150);
+      }
+      Serial.println("[probe] fim");
       break;
     }
 

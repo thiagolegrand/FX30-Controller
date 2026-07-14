@@ -32,6 +32,8 @@ enum class Command : uint8_t {
   LV_TOGGLE,      // M6: liga/desliga Live View (experimental)
   SDIO_VER_TOGGLE,// fallback: alterna handshake SDIO v300<->v200 e reconecta
   VIDEO_SET,      // v3.0: aplica o set pendente do menu Vídeo (AppState::takeSetRequest)
+  SDIO_PROBE,     // RE (tecla o): sonda READ-ONLY dos opcodes SDIO inexplorados
+                  // (0x9203/04/06/08/0B..) — caça a uma fonte REAL do TC correndo
   ZOOM_IN,        // v3.0: Clear Image Zoom +0.1x (D25C absoluto, clamp no range)
   ZOOM_OUT,       // v3.0: Clear Image Zoom -0.1x
   PLAYBACK_TOGGLE,// v3.5: abre/fecha o browser de fotos/vídeos (PTP padrão, experimental)

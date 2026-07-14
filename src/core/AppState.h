@@ -52,7 +52,8 @@ struct CameraSnapshot {
   String  firmware = "--";
   uint32_t connectionNumber = 0;
   // Status (M4) — "--" até prop confirmada na FX30
-  int     battery = -1;           // % (-1 = desconhecido)
+  int     battery = -1;           // % do CARDPUTER (-1 = desconhecido)
+  int     camBattery = -1;        // % da CÂMERA (D218 [EX] libgphoto2; -1 = ?)
   String  media = "--";
   String  fps = "--";
   String  iso = "--";

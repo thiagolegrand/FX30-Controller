@@ -203,6 +203,13 @@ public:
   // Dump bruto de propriedades (M2): salvar no SD e decifrar offline.
   ptpip::OpResult dumpAllProps();  // SDIO_GET_ALL_EXT_DEV_PROP
 
+  // RE (v3.7): dispara um opcode arbitrário SEM params, lendo a data phase
+  // (timeout curto, resposta pequena) — sonda dos 0x920x inexplorados.
+  ptpip::OpResult probeOp(uint16_t opcode) {
+    return _link.transact(opcode, {}, {}, /*wantData=*/true,
+                          /*timeoutMs=*/1500, /*maxDataLen=*/4096);
+  }
+
   // M6 (experimental): busca um frame de Live View (GetObject no handle Sony).
   // Retorna o blob cru (JPEG com preâmbulo proprietário — procurar 0xFFD8).
   ptpip::OpResult fetchLiveViewFrame(uint32_t handle = SONY_LV_HANDLE);
