@@ -377,9 +377,9 @@ void CameraController::refreshStatus() {
     s.tcRunVal = tcRunV;
     if (tcRebase) { s.tcBaseVal = tcV; s.tcBaseMs = millis(); }
   });
-  Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s  tc=%08lX  heap=%u\n",
+  Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s  tc=%08lX tcrun=%ld  heap=%u\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str(),
-                (unsigned long)tcV, (unsigned)ESP.getFreeHeap());
+                (unsigned long)tcV, (long)tcRunV, (unsigned)ESP.getFreeHeap());
 
   // (A emissão [props] do modo RE acontece no visitor, prop a prop.)
 }
@@ -506,7 +506,10 @@ void CameraController::handle(Command cmd) {
       if (_cam.extInfo().version >= 0x012C) {
         StepEnum* se = (code == 0xD21E) ? &_seIso
                      : (code == 0xD20D) ? &_seShut : &_seIris;
-        if (stepViaEnum(*se, d, name)) { refreshStatus(); break; }
+        // O enum do D20D vem na ordem INVERSA dos demais (feedback do usuário
+        // ao vivo 2026-07-14: "aumentar estava na esquerda") — inverte o passo.
+        int dd = (code == 0xD20D) ? -d : d;
+        if (stepViaEnum(*se, dd, name)) { refreshStatus(); break; }
         // sem enum utilizável: cai no step antigo (melhor que nada; loga).
       }
       if (_cam.extInfo().valid && !_cam.extInfo().hasControl(code))
