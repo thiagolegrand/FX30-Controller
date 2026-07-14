@@ -335,8 +335,9 @@ void CameraController::refreshStatus() {
     s.fpsVal = fpsV; s.fmtVal = fmtV; s.lutVal = lutV;
     s.tcVal = tcV;
   });
-  Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
-                iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
+  Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s  tc=%08lX\n",
+                iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str(),
+                (unsigned long)tcV);
 
   // RE ao vivo (tecla `p` liga/desliga): todas as props numa linha — mude um
   // parâmetro na câmera e o código que se mover é ele.
@@ -493,12 +494,25 @@ void CameraController::handle(Command cmd) {
       uint16_t code, type; int64_t v;
       if (!_state.takeSetRequest(code, type, v)) break;
       if (code == 0xD0D3 && v == core::kTcJamTimeOfDay) {
-        // Jam sync: TC = hora do dia AGORA, do relógio da câmera (D1D6, epoch
-        // ms) extrapolado desde a última leitura — precisão de segundo.
-        if (_lastClockMs == 0) { Serial.println("[ctrl] TC jam: sem relogio (D1D6) ainda"); break; }
-        uint64_t nowMs = _lastClockMs + (millis() - _lastClockReadMs);
-        uint32_t sod = uint32_t((nowMs / 1000ULL) % 86400ULL);   // segundo do dia
-        uint32_t hh = sod / 3600, mm = (sod % 3600) / 60, ss = sod % 60;
+        // Jam sync: TC = hora do dia AGORA. Fonte primária: DateTime PTP padrão
+        // (0x5011, string "YYYYMMDDThhmmss" = hora LOCAL da câmera). Fallback:
+        // D1D6 — mas atenção, o D1D6 provou ser um timestamp PARADO (o 1º jam
+        // saiu 01:05 em plena noite), por isso o 0x5011 na frente.
+        uint32_t hh = 25, mm = 0, ss = 0;
+        ptp::PtpValue dt;
+        if (_cam.getPropValue(0x5011, ptp::DT_STR, dt) && dt.isStr &&
+            dt.s.size() >= 15 && dt.s[8] == 'T') {
+          hh = (dt.s[9] - '0') * 10 + (dt.s[10] - '0');
+          mm = (dt.s[11] - '0') * 10 + (dt.s[12] - '0');
+          ss = (dt.s[13] - '0') * 10 + (dt.s[14] - '0');
+          Serial.printf("[ctrl] TC jam via DateTime 0x5011 = '%s'\n", dt.s.c_str());
+        } else if (_lastClockMs != 0) {
+          uint64_t nowMs = _lastClockMs + (millis() - _lastClockReadMs);
+          uint32_t sod = uint32_t((nowMs / 1000ULL) % 86400ULL);
+          hh = sod / 3600; mm = (sod % 3600) / 60; ss = sod % 60;
+          Serial.println("[ctrl] TC jam: 0x5011 indisponivel, fallback D1D6");
+        }
+        if (hh > 23) { Serial.println("[ctrl] TC jam: sem fonte de hora"); break; }
         v = int64_t((hh << 24) | (mm << 16) | (ss << 8));        // ff = 0
         Serial.printf("[ctrl] TC jam -> %02u:%02u:%02u:00\n", hh, mm, ss);
       }
@@ -520,15 +534,23 @@ void CameraController::handle(Command cmd) {
         Serial.println("[ctrl] zoom: sem leitura de D25C ainda");
         break;
       }
-      int64_t nz = int64_t(s.zoomPos) +
+      // v3.3: acumula sobre um ALVO local. Ler s.zoomPos a cada aperto usava a
+      // posição defasada do poll -> apertos rápidos brigavam entre si e o zoom
+      // "ia e voltava" (visto na serial). Base renova após 1,5s parado.
+      uint32_t now = millis();
+      if (now - _lastZoomMs > 1500 || _zoomTarget == 0) _zoomTarget = s.zoomPos;
+      _lastZoomMs = now;
+      int64_t nz = int64_t(_zoomTarget) +
                    (cmd == Command::ZOOM_IN ? +int64_t(s.zoomStep)
                                             : -int64_t(s.zoomStep));
       if (nz < int64_t(s.zoomMin)) nz = s.zoomMin;
       if (nz > int64_t(s.zoomMax)) nz = s.zoomMax;
+      _zoomTarget = uint32_t(nz);
       bool ok = _cam.setExtProp(0xD25C, ptp::makeIntValue(s.zoomType, nz));
       Serial.printf("[ctrl] ZOOM -> %lld/1000 via 0x9205/D25C: %s\n",
                     (long long)nz, ok ? "aceito" : "RECUSADO");
-      refreshStatus();
+      // sem refreshStatus aqui: o poll de 2s atualiza a tela (e não atrapalha
+      // a sequência de apertos).
       break;
     }
 

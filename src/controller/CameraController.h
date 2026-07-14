@@ -80,9 +80,13 @@ private:
   bool     _camRecPrev = false;    // estado REC reportado pela câmera (0xD215)
   bool     _dumpedOnConnect = false; // auto-dump do 0x9209 1x/conexão (RE v300)
   // Relógio da câmera (D1D6, epoch ms) na última leitura + millis() local no
-  // momento — base do jam sync "hora do dia" (extrapola até o instante do set).
+  // momento — fallback do jam sync (fonte primária: PTP DateTime 0x5011).
   uint64_t _lastClockMs = 0;
   uint32_t _lastClockReadMs = 0;
+  // Zoom (v3.3): alvo LOCAL acumulado — apertos em sequência somam sobre o
+  // alvo, não sobre a leitura defasada do poll (que fazia o zoom "ir e voltar").
+  uint32_t _zoomTarget = 0;
+  uint32_t _lastZoomMs = 0;
 
   // M6 Live View (experimental)
   hal::Display* _disp = nullptr;   // display p/ desenhar frames em modo LV
