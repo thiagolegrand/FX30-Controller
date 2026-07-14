@@ -310,7 +310,9 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
     mix(uint32_t(s.video[i].current)); mix(s.video[i].nOpts);
   }
   mix(uint32_t(s.fpsVal)); mix(uint32_t(s.fmtVal)); mix(uint32_t(s.lutVal));
-  mix(s.recMinutes); mix(s.zoomPos); mix(s.tcVal); mix(uint32_t(s.camBattery));
+  mix(s.recSeconds); mix(s.zoomPos); mix(s.tcVal); mix(uint32_t(s.camBattery));
+  // Alerta de bateria <=5% pisca 1x/s: inclui o segundo no hash p/ repintar.
+  if (s.camBattery >= 0 && s.camBattery <= 5) mix(millis() / 1000u);
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
   // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.

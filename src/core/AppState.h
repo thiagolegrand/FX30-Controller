@@ -67,7 +67,8 @@ struct CameraSnapshot {
   // Menu Vídeo (v3.0) + readouts extras — preenchidos pelo poll sob v300.
   VideoItem video[kMaxVideoItems];
   uint8_t   videoCount = 0;
-  uint16_t  recMinutes = 0xFFFF;   // D24A: min de gravação restantes (0xFFFF=?)
+  uint32_t  recSeconds = 0xFFFFFFFF; // D24A: SEGUNDOS de gravação restantes no
+                                     // cartão [CAP 2026-07-14: câmera 2min = 163s]
   uint32_t  zoomPos = 0;           // D25C: posição ×1000 (1000 = 1.0x; 0=?)
   uint32_t  zoomMin = 1000, zoomMax = 1000, zoomStep = 100;  // range ao vivo
   uint16_t  zoomType = 0;          // DT_* do D25C (p/ set)

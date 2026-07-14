@@ -167,19 +167,44 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s, int sel) {
   if (s.fpsVal >= 0) ctx += videoLabel(0xD286, s.fpsVal) + " ";
   if (s.fmtVal >= 0) ctx += fmtShort(s.fmtVal) + " ";
   if (s.lutVal >= 0) ctx += videoLabel(0xD22C, s.lutVal) + " ";
-  if (s.recMinutes != 0xFFFF) ctx += String(s.recMinutes) + "min ";
+  if (s.recSeconds != 0xFFFFFFFFu) {
+    // D24A é em SEGUNDOS [CAP 2026-07-14: câmera "2min" = 163]. Formata como a
+    // câmera: horas+min quando grande, min normalmente, s quando < 1 min.
+    char rb[16];
+    uint32_t sec = s.recSeconds;
+    if (sec >= 3600)     snprintf(rb, sizeof(rb), "%luh%02lum ", (unsigned long)(sec / 3600), (unsigned long)((sec % 3600) / 60));
+    else if (sec >= 60)  snprintf(rb, sizeof(rb), "%lumin ", (unsigned long)(sec / 60));
+    else                 snprintf(rb, sizeof(rb), "%lus ", (unsigned long)sec);
+    ctx += rb;
+  }
   if (s.zoomPos > 1000) {   // só mostra zoom quando != 1.0x
     char zb[12]; snprintf(zb, sizeof(zb), "z%lu.%lux ", (unsigned long)(s.zoomPos / 1000),
                           (unsigned long)((s.zoomPos % 1000) / 100));
     ctx += zb;
   }
-  if (s.camBattery >= 0) ctx += "cam" + String(s.camBattery) + "% ";
-  if (s.battery >= 0)    ctx += "cp" + String(s.battery) + "%";
-  d.print(ctx.length() ? ctx.c_str() : "--");
+  d.print(ctx.c_str());
+  // Baterias com cor própria: VERMELHO abaixo de 15% (pedido do usuário).
+  if (s.camBattery >= 0) {
+    d.setTextColor(s.camBattery < 15 ? REC : DIM, BG);
+    d.printf("cam%d%% ", s.camBattery);
+  }
+  if (s.battery >= 0) {
+    d.setTextColor(s.battery < 15 ? REC : DIM, BG);
+    d.printf("cp%d%%", s.battery);
+  }
 
-  d.setTextColor(ACCENT, BG);
-  d.setCursor(4, d.height() - 12);
-  d.print("a:REC r:vid []zoom setas ajusta");
+  // Alerta de bateria da câmera <= 5%: faixa vermelha PISCANDO no rodapé
+  // (sobrepõe a linha de teclas; volta ao normal no segundo seguinte).
+  if (s.camBattery >= 0 && s.camBattery <= 5 && (millis() / 1000) % 2 == 0) {
+    d.fillRect(0, d.height() - 14, d.width(), 14, REC);
+    d.setTextColor(TXT, REC);
+    d.setCursor(6, d.height() - 12);
+    d.print("!! TROCAR BATERIA DA CAMERA !!");
+  } else {
+    d.setTextColor(ACCENT, BG);
+    d.setCursor(4, d.height() - 12);
+    d.print("a:REC r:vid []zoom setas ajusta");
+  }
 }
 
 void ScreenMain::drawProps(const core::CameraSnapshot& s) {

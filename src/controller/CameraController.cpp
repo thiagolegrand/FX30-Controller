@@ -203,7 +203,7 @@ void CameraController::refreshStatus() {
   int64_t vIris = -1, vShut = -1, vWbK = -1, vIso = -1;
   int64_t vShMode = -1, vShAngle = -1;
   int64_t fpsV = -1, fmtV = -1, lutV = -1;
-  uint16_t recMin = 0xFFFF;
+  uint32_t recSec = 0xFFFFFFFF;   // D24A em SEGUNDOS [CAP 2026-07-14]
   uint32_t tcV = 0xFFFFFFFF; uint16_t tcType = 0x0006;
   int64_t tcRunV = -1;
   int camBat = -1;   // D218 = BatteryLevel da câmera ([EX] libgphoto2)
@@ -276,7 +276,7 @@ void CameraController::refreshStatus() {
       case sony::FX_REC_STATE: bodyRec = (v32 != 0);            break;
       case 0xD010: vShMode = p.current.i;                       break;
       case 0xD00E: vShAngle = p.current.i;                      break;
-      case 0xD24A: recMin = uint16_t(p.current.i);              break;
+      case 0xD24A: recSec = v32;                                break;
       case 0xD286: fpsV = p.current.i;                          break;
       case 0xD241: fmtV = p.current.i;                          break;
       case 0xD22C: lutV = p.current.i;                          break;
@@ -377,7 +377,7 @@ void CameraController::refreshStatus() {
     // v3.0: menu Vídeo + readouts
     s.videoCount = nv;
     for (uint8_t k = 0; k < nv; ++k) s.video[k] = vitems[k];
-    s.recMinutes = recMin;
+    s.recSeconds = recSec;
     s.zoomPos = zPos; s.zoomMin = zMin; s.zoomMax = zMax;
     s.zoomStep = zStep; s.zoomType = zType;
     s.fpsVal = fpsV; s.fmtVal = fmtV; s.lutVal = lutV;
