@@ -354,10 +354,16 @@ void CameraController::refreshStatus() {
   uint32_t recT0 = recRising ? millis() : 0;
   _camRecPrev = rec;
 
-  // v3.6: rebase da síntese do TC quando o preset MUDA (set nosso ou da câmera;
-  // ±2s de latência do poll — o set via CP rebasa exato no handler VIDEO_SET).
-  const bool tcRebase = (tcV != 0xFFFFFFFFu && tcV != _tcSeen);
-  if (tcRebase) _tcSeen = tcV;
+  // v3.6.2: rebase da síntese do TC SÓ quando o preset MUDA DURANTE a sessão
+  // (set nosso — exato, no VIDEO_SET — ou mudança na câmera, ±2s). A PRIMEIRA
+  // leitura NÃO rebasa: após um reboot não há como saber há quanto tempo a
+  // câmera corre — sintetizar de base velha mostrava um TC "errado" (feedback
+  // ao vivo). Sem base, o topo mostra TCp parado até um "Digitar TC".
+  bool tcRebase = false;
+  if (tcV != 0xFFFFFFFFu) {
+    if (_tcSeen == 0xFFFFFFFFu) _tcSeen = tcV;           // 1ª leitura: só anota
+    else if (tcV != _tcSeen) { tcRebase = true; _tcSeen = tcV; }
+  }
 
   _state.update([&](core::CameraSnapshot& s){
     s.iris = iris; s.shutter = sh; s.wb = wb; s.iso = iso;
@@ -479,7 +485,9 @@ void CameraController::handle(Command cmd) {
           int idx = 0;
           for (int i = 0; i < an->nOpts; ++i)
             if (an->opts[i] == an->current) { idx = i; break; }
-          idx += (cmd == Command::SHUTTER_UP) ? +1 : -1;   // enum decrescente
+          // Enum decrescente (360°..5.6°): UP (tecla da direita) = índice MENOR
+          // = ângulo MAIOR — "aumentar na direita" (feedback ao vivo 2026-07-14).
+          idx += (cmd == Command::SHUTTER_UP) ? -1 : +1;
           if (idx < 0) idx = 0;
           if (idx >= an->nOpts) idx = an->nOpts - 1;
           bool ok = _cam.setExtProp(0xD00E, ptp::makeIntValue(an->type, an->opts[idx]));
@@ -506,10 +514,9 @@ void CameraController::handle(Command cmd) {
       if (_cam.extInfo().version >= 0x012C) {
         StepEnum* se = (code == 0xD21E) ? &_seIso
                      : (code == 0xD20D) ? &_seShut : &_seIris;
-        // O enum do D20D vem na ordem INVERSA dos demais (feedback do usuário
-        // ao vivo 2026-07-14: "aumentar estava na esquerda") — inverte o passo.
-        int dd = (code == 0xD20D) ? -d : d;
-        if (stepViaEnum(*se, dd, name)) { refreshStatus(); break; }
+        // (Direção do D20D em modo SPEED ainda não testada ao vivo — o
+        // feedback de "invertido" era do modo ÂNGULO, corrigido acima.)
+        if (stepViaEnum(*se, d, name)) { refreshStatus(); break; }
         // sem enum utilizável: cai no step antigo (melhor que nada; loga).
       }
       if (_cam.extInfo().valid && !_cam.extInfo().hasControl(code))
