@@ -257,6 +257,27 @@ void CameraController::refreshStatus() {
   if (const sony::ExtProp* p = sony::findExtProp(props, 0xD286)) fpsV = p->current.i;
   if (const sony::ExtProp* p = sony::findExtProp(props, 0xD241)) fmtV = p->current.i;
   if (const sony::ExtProp* p = sony::findExtProp(props, 0xD22C)) lutV = p->current.i;
+
+  // TC Preset (D0D3, u32 hh|mm|ss|ff binário, setável [CAP 2026-07-13]) +
+  // relógio da câmera (D1D6, epoch ms) p/ o jam sync "hora do dia".
+  uint32_t tcV = 0xFFFFFFFF;
+  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD0D3)) {
+    tcV = uint32_t(p->current.i);
+    // Item sintético do menu: [00:00:00:00 zerar] e [hora do dia (jam)].
+    if (nv < core::kMaxVideoItems) {
+      core::VideoItem& it = vitems[nv++];
+      it.code = 0xD0D3;
+      it.type = p->type;
+      it.current = tcV;
+      it.nOpts = 2;
+      it.opts[0] = 0;                        // zerar
+      it.opts[1] = core::kTcJamTimeOfDay;    // hora do dia (calculada no set)
+    }
+  }
+  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD1D6)) {
+    _lastClockMs = uint64_t(p->current.i);
+    _lastClockReadMs = millis();
+  }
   // Diff de TODAS as props (catálogo v300: ~353) + browser das 26 primeiras.
   // [diff] sempre ligado: mexa na câmera e a serial diz qual código se moveu.
   core::PropRow rows[core::kMaxPropRows];
@@ -312,6 +333,7 @@ void CameraController::refreshStatus() {
     s.zoomPos = zPos; s.zoomMin = zMin; s.zoomMax = zMax;
     s.zoomStep = zStep; s.zoomType = zType;
     s.fpsVal = fpsV; s.fmtVal = fmtV; s.lutVal = lutV;
+    s.tcVal = tcV;
   });
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str());
@@ -470,6 +492,16 @@ void CameraController::handle(Command cmd) {
       // D286/fps ao vivo). O tipo vem do próprio dump (VideoItem.type).
       uint16_t code, type; int64_t v;
       if (!_state.takeSetRequest(code, type, v)) break;
+      if (code == 0xD0D3 && v == core::kTcJamTimeOfDay) {
+        // Jam sync: TC = hora do dia AGORA, do relógio da câmera (D1D6, epoch
+        // ms) extrapolado desde a última leitura — precisão de segundo.
+        if (_lastClockMs == 0) { Serial.println("[ctrl] TC jam: sem relogio (D1D6) ainda"); break; }
+        uint64_t nowMs = _lastClockMs + (millis() - _lastClockReadMs);
+        uint32_t sod = uint32_t((nowMs / 1000ULL) % 86400ULL);   // segundo do dia
+        uint32_t hh = sod / 3600, mm = (sod % 3600) / 60, ss = sod % 60;
+        v = int64_t((hh << 24) | (mm << 16) | (ss << 8));        // ff = 0
+        Serial.printf("[ctrl] TC jam -> %02u:%02u:%02u:00\n", hh, mm, ss);
+      }
       bool ok = _cam.setExtProp(code, ptp::makeIntValue(type, v));
       Serial.printf("[ctrl] SET 0x%04X = %lld (DT_%04X) via 0x9205: %s\n",
                     code, (long long)v, type, ok ? "aceito" : "RECUSADO");

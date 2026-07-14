@@ -31,7 +31,12 @@ struct VideoItem {
   uint8_t  nOpts = 0;
   int64_t  opts[24] = {0}; // maior enum observado: D00E com 19 ângulos
 };
-static constexpr int kMaxVideoItems = 8;
+static constexpr int kMaxVideoItems = 9;   // 8 props + TC Preset (sintético)
+
+// Opção sintética do item "TC Preset": injeta a HORA DO DIA (jam sync). O
+// controller recalcula o valor NO INSTANTE do set (relógio da câmera D1D6
+// extrapolado) — precisão de segundo, não do último poll.
+static constexpr int64_t kTcJamTimeOfDay = -2;
 
 // Snapshot imutável entregue à UI (cópia sob lock).
 struct CameraSnapshot {
@@ -66,6 +71,7 @@ struct CameraSnapshot {
   int64_t   fpsVal = -1;           // D286 (cru; UI dá o rótulo)
   int64_t   fmtVal = -1;           // D241
   int64_t   lutVal = -1;           // D22C
+  uint32_t  tcVal = 0xFFFFFFFF;    // D0D3: TC hh<<24|mm<<16|ss<<8|ff (FFFFFFFF=?)
 };
 
 class AppState {

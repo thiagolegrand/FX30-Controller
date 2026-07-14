@@ -263,7 +263,7 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
     mix(uint32_t(s.video[i].current)); mix(s.video[i].nOpts);
   }
   mix(uint32_t(s.fpsVal)); mix(uint32_t(s.fmtVal)); mix(uint32_t(s.lutVal));
-  mix(s.recMinutes); mix(s.zoomPos);
+  mix(s.recMinutes); mix(s.zoomPos); mix(s.tcVal);
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
   // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.

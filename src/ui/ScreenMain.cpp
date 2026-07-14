@@ -18,6 +18,7 @@ static const char* videoItemName(uint16_t code) {
     case 0xD22C: return "LUT";
     case 0xD0DA: return "SteadyShot";
     case 0xD0D6: return "TC Run";
+    case 0xD0D3: return "TC Preset";
     default:     return "?";
   }
 }
@@ -48,6 +49,14 @@ static String videoLabel(uint16_t code, int64_t v) {
     case 0xD0DA: switch (v) {
       case 3: return "Active"; case 2: return "Standard"; case 1: return "Off"; } break;
     case 0xD0D6: switch (v) { case 1: return "Rec Run"; case 2: return "Free Run"; } break;
+    case 0xD0D3: {  // TC: hh<<24|mm<<16|ss<<8|ff (binário) [CAP 2026-07-13]
+      if (v == core::kTcJamTimeOfDay) return "Hora do dia (jam)";
+      uint32_t t = uint32_t(v);
+      snprintf(buf, sizeof(buf), "%02u:%02u:%02u:%02u",
+               unsigned(t >> 24), unsigned((t >> 16) & 0xFF),
+               unsigned((t >> 8) & 0xFF), unsigned(t & 0xFF));
+      return String(buf);
+    }
   }
   snprintf(buf, sizeof(buf), "0x%llX", (unsigned long long)v);
   return String(buf);
@@ -114,9 +123,16 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s) {
     d.fillRect(0, 0, d.width(), 18, BAR);
     d.setTextColor(ACCENT, BAR);
     d.setCursor(4, 5); d.print("SONY FX30");
-    d.setTextColor(hal::color::OK, BAR);   // 'OK' qualificado (colide c/ ROM)
-    int w = d.textWidth("CONNECTED");
-    d.setCursor(d.width() - w - 4, 5); d.print("CONNECTED");
+    // TC no topo (D0D3); sem TC lido ainda, mostra CONNECTED como antes.
+    if (s.tcVal != 0xFFFFFFFFu) {
+      String tc = "TC " + videoLabel(0xD0D3, int64_t(s.tcVal));
+      d.setTextColor(TXT, BAR);
+      d.setCursor(d.width() - d.textWidth(tc.c_str()) - 4, 5); d.print(tc.c_str());
+    } else {
+      d.setTextColor(hal::color::OK, BAR);   // 'OK' qualificado (colide c/ ROM)
+      int w = d.textWidth("CONNECTED");
+      d.setCursor(d.width() - w - 4, 5); d.print("CONNECTED");
+    }
   }
 
   // ---- Valores principais em fonte GRANDE (leitura à distância) ------------
