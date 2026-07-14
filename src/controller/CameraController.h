@@ -86,6 +86,23 @@ private:
   // momento — fallback do jam sync (fonte primária: PTP DateTime 0x5011).
   uint64_t _lastClockMs = 0;
   uint32_t _lastClockReadMs = 0;
+  // v3.6: sob v300 a FX30 NÃO anuncia 5007/D20D/D21E nos controls — o step via
+  // 0x9207 devolve OK mas NÃO FAZ NADA (visto no HW: "aceito" e o ISO parado).
+  // O ajuste vira "andar no ENUM ao vivo + set absoluto 0x9205" (o mesmo
+  // mecanismo provado no ângulo/fps). Enums coletados a cada poll:
+  struct StepEnum {
+    uint16_t code = 0, type = 0;
+    int64_t  cur = 0;
+    uint8_t  n = 0;
+    int64_t  opts[40];
+    bool     got = false;
+  };
+  StepEnum _seIso, _seShut, _seIris;
+  bool stepViaEnum(StepEnum& se, int dir, const char* name);
+  // v3.6: base do TC sintetizado (o D0D3 é um registrador PARADO; o TC correndo
+  // não é exposto). Rebase: no set exato (VIDEO_SET/editor) e quando o poll vê
+  // o D0D3 mudar (±2s). A UI computa base + decorrido quando TC Run = Free Run.
+  uint32_t _tcSeen = 0xFFFFFFFF;
   // Zoom (v3.3): alvo LOCAL acumulado — apertos em sequência somam sobre o
   // alvo, não sobre a leitura defasada do poll (que fazia o zoom "ir e voltar").
   uint32_t _zoomTarget = 0;

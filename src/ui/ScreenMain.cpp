@@ -123,10 +123,22 @@ void ScreenMain::drawMain(const core::CameraSnapshot& s, int sel) {
     d.fillRect(0, 0, d.width(), 18, BAR);
     d.setTextColor(ACCENT, BAR);
     d.setCursor(4, 5); d.print("SONY FX30");
-    // TC PRESET no topo (D0D3). "TCp" porque a FX30 só publica o registrador
-    // de preset — o TC correndo não é exposto pelo protocolo [CAP 2026-07-13].
+    // TC no topo. A FX30 só publica o registrador de PRESET (parado) — o TC
+    // correndo NÃO é exposto [CAP 2026-07-13/14]. Em Free Run, SINTETIZAMOS:
+    // base (último set/mudança do preset) + tempo decorrido, no relógio do
+    // Cardputer. Depois de um "Digitar TC" a síntese casa com a câmera.
     if (s.tcVal != 0xFFFFFFFFu) {
-      String tc = "TCp " + videoLabel(0xD0D3, int64_t(s.tcVal));
+      uint32_t shown = s.tcVal;
+      const char* tag = "TCp ";
+      if (s.tcRunVal == 2 && s.tcBaseVal != 0xFFFFFFFFu) {   // Free Run: corre
+        uint32_t b = s.tcBaseVal;
+        uint32_t sec = (b >> 24) * 3600u + ((b >> 16) & 0xFF) * 60u + ((b >> 8) & 0xFF);
+        sec = (sec + (millis() - s.tcBaseMs) / 1000u) % 86400u;
+        shown = ((sec / 3600u) << 24) | (((sec % 3600u) / 60u) << 16)
+              | ((sec % 60u) << 8);                           // ff = 00
+        tag = "TC ";
+      }
+      String tc = String(tag) + videoLabel(0xD0D3, int64_t(shown));
       d.setTextColor(TXT, BAR);
       d.setCursor(d.width() - d.textWidth(tc.c_str()) - 4, 5); d.print(tc.c_str());
     } else {

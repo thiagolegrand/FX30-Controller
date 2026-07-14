@@ -311,6 +311,10 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   }
   mix(uint32_t(s.fpsVal)); mix(uint32_t(s.fmtVal)); mix(uint32_t(s.lutVal));
   mix(s.recMinutes); mix(s.zoomPos); mix(s.tcVal);
+  // TC sintetizado (Free Run) tica 1x/s: inclui o segundo corrente no hash
+  // p/ repintar — sem flicker, o frame vai pronto pelo sprite.
+  if (s.tcRunVal == 2 && s.tcBaseVal != 0xFFFFFFFFu)
+    mix((millis() - s.tcBaseMs) / 1000u);
   mixStr(s.status); mixStr(s.iso); mixStr(s.shutter); mixStr(s.iris); mixStr(s.wb);
   // Bateria QUANTIZADA a 10% — o ADC oscila ±1% a cada leitura; incluir o valor
   // cru fazia o hash mudar todo frame -> repaint sem parar -> tela piscando.

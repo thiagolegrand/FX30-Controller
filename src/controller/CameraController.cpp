@@ -175,6 +175,17 @@ static const uint16_t kMenuProps[core::kMaxVideoItems] = {
   0xD0D6,  // TC Run
 };
 
+// Codes cujo ENUM o parse deve GUARDAR: os do menu Vídeo + os de ajuste por
+// passo do v300 (ISO/shutter-speed/íris andam no enum + set 0x9205 — o step
+// 0x9207 do v200 é ignorado pela câmera sob v300).
+static const uint16_t kEnumProps[] = {
+  0xD286, 0xD241, 0xD242, 0xD010, 0xD00E, 0xD22C, 0xD0DA, 0xD0D6,
+  0xD21E,  // ISO
+  0xD20D,  // shutter speed
+  0x5007,  // íris
+};
+static constexpr size_t kEnumPropsN = sizeof(kEnumProps) / sizeof(kEnumProps[0]);
+
 void CameraController::refreshStatus() {
   // Lê todas as props estendidas (0x9209), extrai os códigos confirmados da FX30
   // e publica formatado no AppState. Falha na leitura = link caiu -> reconecta.
@@ -194,6 +205,7 @@ void CameraController::refreshStatus() {
   int64_t fpsV = -1, fmtV = -1, lutV = -1;
   uint16_t recMin = 0xFFFF;
   uint32_t tcV = 0xFFFFFFFF; uint16_t tcType = 0x0006;
+  int64_t tcRunV = -1;
   uint32_t zPos = 0, zMin = 1000, zMax = 1000, zStep = 100;
   uint16_t zType = 0;
   bool bodyRec = false;
@@ -243,13 +255,23 @@ void CameraController::refreshStatus() {
       gotSlot[i] = true;
       break;
     }
+    // Enums de ajuste por passo (v3.6): guardados p/ o enum-walk do 0x9205.
+    auto fillStep = [&](StepEnum& se) {
+      se.code = p.code; se.type = p.type; se.cur = p.current.i;
+      se.n = 0;
+      for (int64_t v : p.enumVals) {
+        if (se.n >= 40) break;
+        se.opts[se.n++] = v;
+      }
+      se.got = (se.n > 0);
+    };
     // Valores pontuais (códigos [CAP] — docs/RE_FX30.md e RE_FX30_v300.md).
     switch (p.code) {
-      case sony::FX_IRIS:      vIris = p.current.i;             break;
-      case sony::FX_SHUTTER:   vShut = p.current.i;             break;
+      case sony::FX_IRIS:      vIris = p.current.i; fillStep(_seIris); break;
+      case sony::FX_SHUTTER:   vShut = p.current.i; fillStep(_seShut); break;
       case sony::FX_WB_KELVIN: vWbK = p.current.i;
                                _lastWbK = uint16_t(p.current.i); break;
-      case sony::FX_ISO_BASE:  vIso = p.current.i;              break;
+      case sony::FX_ISO_BASE:  vIso = p.current.i; fillStep(_seIso); break;
       case sony::FX_REC_STATE: bodyRec = (v32 != 0);            break;
       case 0xD010: vShMode = p.current.i;                       break;
       case 0xD00E: vShAngle = p.current.i;                      break;
@@ -257,6 +279,7 @@ void CameraController::refreshStatus() {
       case 0xD286: fpsV = p.current.i;                          break;
       case 0xD241: fmtV = p.current.i;                          break;
       case 0xD22C: lutV = p.current.i;                          break;
+      case 0xD0D6: tcRunV = p.current.i;                        break;
       case 0xD0D3: tcV = v32; tcType = p.type;                  break;
       case 0xD1D6: _lastClockMs = uint64_t(p.current.i);
                    _lastClockReadMs = millis();                 break;
@@ -271,7 +294,7 @@ void CameraController::refreshStatus() {
     }
   };
   try {
-    sony::forEachExtProp(r.data, v300, kMenuProps, core::kMaxVideoItems, visit);
+    sony::forEachExtProp(r.data, v300, kEnumProps, kEnumPropsN, visit);
   } catch (const std::bad_alloc&) {
     if (_reMode) Serial.println();
     Serial.printf("[stat] AVISO: sem heap no parse (livre=%u) — poll pulado\n",
@@ -331,6 +354,11 @@ void CameraController::refreshStatus() {
   uint32_t recT0 = recRising ? millis() : 0;
   _camRecPrev = rec;
 
+  // v3.6: rebase da síntese do TC quando o preset MUDA (set nosso ou da câmera;
+  // ±2s de latência do poll — o set via CP rebasa exato no handler VIDEO_SET).
+  const bool tcRebase = (tcV != 0xFFFFFFFFu && tcV != _tcSeen);
+  if (tcRebase) _tcSeen = tcV;
+
   _state.update([&](core::CameraSnapshot& s){
     s.iris = iris; s.shutter = sh; s.wb = wb; s.iso = iso;
     s.propCount = nRows;
@@ -346,12 +374,45 @@ void CameraController::refreshStatus() {
     s.zoomStep = zStep; s.zoomType = zType;
     s.fpsVal = fpsV; s.fmtVal = fmtV; s.lutVal = lutV;
     s.tcVal = tcV;
+    s.tcRunVal = tcRunV;
+    if (tcRebase) { s.tcBaseVal = tcV; s.tcBaseMs = millis(); }
   });
   Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s  tc=%08lX  heap=%u\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str(),
                 (unsigned long)tcV, (unsigned)ESP.getFreeHeap());
 
   // (A emissão [props] do modo RE acontece no visitor, prop a prop.)
+}
+
+bool CameraController::stepViaEnum(StepEnum& se, int dir, const char* name) {
+  // v3.6: acha o valor ATUAL no enum ao vivo e anda ±1 posição, set absoluto
+  // via 0x9205. Convenção de direção: os enums da Sony vieram DECRESCENTES nas
+  // amostras [CAP] (ângulo 360..5.6; fps 60,30,24,120*) — dir=+1 anda ADIANTE
+  // na lista. Se no teste ao vivo a direção sair invertida p/ algum code, é
+  // só trocar o sinal aqui. (*fps não é steppado por aqui; fica no menu.)
+  if (!se.got || se.n == 0) {
+    Serial.printf("[ctrl] %s: sem enum ao vivo (n=%u)\n", name, se.n);
+    return false;
+  }
+  int idx = -1;
+  for (int i = 0; i < se.n; ++i)
+    if (se.opts[i] == se.cur) { idx = i; break; }
+  if (idx < 0) {
+    // valor atual fora da lista (ex. ISO AUTO empacotado): entra pelo começo.
+    Serial.printf("[ctrl] %s: atual 0x%llX fora do enum — indo pro 1º da lista\n",
+                  name, (unsigned long long)se.cur);
+    idx = 0;
+  } else {
+    idx += dir;
+    if (idx < 0) idx = 0;
+    if (idx >= se.n) idx = se.n - 1;
+  }
+  bool ok = _cam.setExtProp(se.code, ptp::makeIntValue(se.type, se.opts[idx]));
+  Serial.printf("[ctrl] %s -> 0x%llX (%d/%u) via 0x9205/0x%04X: %s\n",
+                name, (unsigned long long)se.opts[idx], idx, se.n, se.code,
+                ok ? "aceito" : "RECUSADO");
+  if (ok) se.cur = se.opts[idx];   // otimista: evita re-ler antes do poll
+  return ok;
 }
 
 void CameraController::handle(Command cmd) {
@@ -439,8 +500,15 @@ void CameraController::handle(Command cmd) {
         case Command::IRIS_UP:      code = 0x5007; name = "IRIS";    d = +1; break;
         default:                    code = 0x5007; name = "IRIS";    d = -1; break;
       }
-      // Guarda de capacidade: avisa se a câmera não anuncia o code no 0x9202
-      // (envia mesmo assim — útil em RE; câmeras variam por modelo/firmware).
+      // v3.6: sob v300 esses codes NÃO estão nos controls — o step 0x9207 volta
+      // OK mas a câmera IGNORA (visto no HW: ISO parado com "aceito"). O ajuste
+      // real é andar no ENUM ao vivo + set absoluto 0x9205 (como o ângulo/fps).
+      if (_cam.extInfo().version >= 0x012C) {
+        StepEnum* se = (code == 0xD21E) ? &_seIso
+                     : (code == 0xD20D) ? &_seShut : &_seIris;
+        if (stepViaEnum(*se, d, name)) { refreshStatus(); break; }
+        // sem enum utilizável: cai no step antigo (melhor que nada; loga).
+      }
       if (_cam.extInfo().valid && !_cam.extInfo().hasControl(code))
         Serial.printf("[ctrl] AVISO: 0x%04X não anunciado nos controls (0x9202)\n", code);
       bool ok = _cam.stepExtProp(code, d);
@@ -504,6 +572,13 @@ void CameraController::handle(Command cmd) {
       bool ok = _cam.setExtProp(code, ptp::makeIntValue(type, v));
       Serial.printf("[ctrl] SET 0x%04X = %lld (DT_%04X) via 0x9205: %s\n",
                     code, (long long)v, type, ok ? "aceito" : "RECUSADO");
+      // v3.6: set de TC bem-sucedido rebasa a síntese NO INSTANTE exato.
+      if (ok && code == 0xD0D3) {
+        _tcSeen = uint32_t(v);
+        _state.update([&](core::CameraSnapshot& s){
+          s.tcBaseVal = uint32_t(v); s.tcBaseMs = millis();
+        });
+      }
       refreshStatus();   // relê: a tela mostra o valor que a câmera CONFIRMOU
       break;
     }

@@ -74,6 +74,11 @@ struct CameraSnapshot {
   int64_t   fmtVal = -1;           // D241
   int64_t   lutVal = -1;           // D22C
   uint32_t  tcVal = 0xFFFFFFFF;    // D0D3: TC hh<<24|mm<<16|ss<<8|ff (FFFFFFFF=?)
+  // v3.6: TC "correndo" SINTETIZADO (a câmera não expõe o contador, só o
+  // preset). base + (millis()-baseMs) quando TC Run = Free Run (tcRunVal==2).
+  uint32_t  tcBaseVal = 0xFFFFFFFF;
+  uint32_t  tcBaseMs = 0;
+  int64_t   tcRunVal = -1;         // D0D6: 1=Rec Run, 2=Free Run
 };
 
 class AppState {
