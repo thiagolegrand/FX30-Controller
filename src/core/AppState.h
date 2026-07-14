@@ -88,12 +88,21 @@ public:
     unlock();
   }
 
-  // Cópia consistente para renderização.
+  // Cópia consistente para renderização. ATENÇÃO: o snapshot tem ~3KB (menu
+  // Vídeo + props) e a cópia vive NA STACK do chamador — não acumule várias
+  // por frame (estourou o loopTask de 8KB na v3.5). Para checagens pontuais,
+  // use os acessores leves abaixo.
   CameraSnapshot snapshot() {
     lock();
     CameraSnapshot copy = _s;
     unlock();
     return copy;
+  }
+
+  // Acessores LEVES (sem copiar o snapshot inteiro) p/ os caminhos quentes.
+  bool recordingNow() { lock(); bool r = _s.recording; unlock(); return r; }
+  void displayOwner(bool& liveView, bool& playback) {
+    lock(); liveView = _s.liveView; playback = _s.playback; unlock();
   }
 
   // Pedido de set do menu Vídeo (UI -> rede): a UI grava {code,type,valor} e

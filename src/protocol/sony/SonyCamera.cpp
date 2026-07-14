@@ -200,7 +200,8 @@ static bool plausibleHeader(const std::vector<uint8_t>& b, size_t o) {
   return sonyCode && okType && b[o + 4] <= 2 && b[o + 5] <= 2;
 }
 
-std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool doubledEnum) {
+std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool doubledEnum,
+                                      const uint16_t* enumCodes, size_t nEnumCodes) {
   // doubledEnum: no protocolo SDIO v300 (version 0x012C) o ENUM é DOBRADO — a
   // lista {u16 count + count×valor} aparece DUAS vezes (a 1ª pode vir VAZIA,
   // ex. D00E; os valores reais ficam na 2ª). No v200 (0x00C8) é simples. RANGE
@@ -235,9 +236,13 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool dou
       p.rangeStep = r.value(p.type).i;
       good = r.ok();
     } else if (good && form == ptp::FORM_ENUM) {
+      // Guarda os valores só se este code está na whitelist (ou sem whitelist).
+      bool wantEnum = (enumCodes == nullptr);
+      for (size_t w = 0; w < nEnumCodes && !wantEnum; ++w)
+        if (enumCodes[w] == p.code) wantEnum = true;
       const int reps = doubledEnum ? 2 : 1;
       for (int rep = 0; rep < reps && r.ok(); ++rep) {
-        const bool keep = p.enumVals.empty();   // 1ª lista, ou 1ª veio vazia
+        const bool keep = wantEnum && p.enumVals.empty();   // 1ª lista, ou 1ª vazia
         uint16_t n = r.u16();
         if (n > 512) { good = false; break; }   // count absurdo = desalinhado
         for (uint16_t k = 0; k < n && r.ok(); ++k) {

@@ -119,8 +119,15 @@ struct ExtProp {
 // prop {code(2) type(2) getSet(1) isEnabled(1) default(val) current(val)
 // formFlag(1) form}. Robusto a truncamento (PtpReader com bounds-check).
 // doubledEnum=true p/ o protocolo v300 (0x012C), onde o ENUM vem em dobro.
+// enumCodes/nEnumCodes: GUARDA os valores de enum SÓ p/ esses codes (nullptr =
+// todos). No firmware, guardar os ~350 enums a cada poll de 2s esgotava a heap
+// junto com o sprite de 63KB (bad_alloc real no HW, 2026-07-14) — o menu Vídeo
+// só precisa dos 9 dele. Os enums não guardados ainda são PERCORRIDOS (o
+// alinhamento do blob exige), só não alocam.
 std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob,
-                                      bool doubledEnum = false);
+                                      bool doubledEnum = false,
+                                      const uint16_t* enumCodes = nullptr,
+                                      size_t nEnumCodes = 0);
 
 // Acha uma prop por código (nullptr se ausente).
 const ExtProp* findExtProp(const std::vector<ExtProp>& v, uint16_t code);

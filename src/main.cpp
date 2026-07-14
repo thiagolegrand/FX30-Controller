@@ -30,6 +30,11 @@
 static const char* CAM_SSID = "DIRECT-xxFX30";
 static const char* CAM_PASS = "xxxxxxxx";
 
+// Stack do loopTask do Arduino: o default (8KB) ESTOUROU na v3.5 (Guru
+// Meditation "Double exception" em loop()->snapshot()) — o CameraSnapshot tem
+// ~3KB (menu Vídeo etc.) e o loop chega a ter 2-3 cópias vivas na stack.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 // ---- Objetos globais --------------------------------------------------------
 core::AppState        g_state;
 core::CommandQueue    g_queue;
@@ -330,8 +335,9 @@ static void makeGuid() {
 // Toast seguro: em Live View a task de REDE é dona do display (toast junto
 // com drawJpg = deadlock do SPI, visto no HW); fora do LV, desenha sob lock.
 static void uiToast(const char* msg) {
-  core::CameraSnapshot snap = g_state.snapshot();
-  if (snap.liveView || snap.playback) return;   // rede é dona do display nesses modos
+  bool lv = false, pb = false;
+  g_state.displayOwner(lv, pb);        // acessor leve (não copia 3KB p/ stack)
+  if (lv || pb) return;                // rede é dona do display nesses modos
   g_disp.lock();
   g_screen.toast(msg);
   g_disp.present();
@@ -466,7 +472,7 @@ void setup() {
   Serial.setTxBufferSize(2048);   // segura o blob do [dump] sem descartar TX
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n[boot] FX30 Controller v3.0 — monitor serial 115200 (logs [net]/[stat]/[ctrl]).");
+  Serial.println("\n[boot] FX30 Controller v3.5 — monitor serial 115200 (logs [net]/[stat]/[ctrl]).");
   g_disp.begin();
   makeGuid();
 
@@ -480,8 +486,10 @@ void setup() {
 
   // Task de rede fixada no core 0 (a UI/loop roda no core 1). Nasce OCIOSA
   // (setEnabled(false) por padrão) — só conecta quando houver credenciais.
+  // 12KB de stack: os handlers de zoom/ângulo copiam um CameraSnapshot (~3KB)
+  // na stack — 8KB ficou apertado depois que o snapshot cresceu (menu Vídeo).
   xTaskCreatePinnedToCore(controller::CameraController::taskEntry, "net",
-                          8192, &g_ctrl, 5, nullptr, 0);
+                          12288, &g_ctrl, 5, nullptr, 0);
 
   // Semeia as credenciais do build na lista de redes conhecidas se o NVS ainda
   // estiver vazio (aparecem no picker, pré-selecionadas, senha lembrada).
@@ -504,7 +512,7 @@ void loop() {
   // com o monitor apagado (é o ponto: saber que está gravando sem ligar a tela).
   {
     static bool ledRec = false;
-    bool rec = g_state.snapshot().recording;
+    bool rec = g_state.recordingNow();   // acessor leve (não copia 3KB p/ stack)
     if (rec != ledRec) {
       ledRec = rec;
       neopixelWrite(kRecLedPin, rec ? 80 : 0, 0, 0);

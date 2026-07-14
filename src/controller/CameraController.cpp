@@ -161,16 +161,37 @@ void CameraController::dumpPropsToSerial() {
   dumpBlobToSerial("D", dump.data);
 }
 
+// Props cujo ENUM alimenta o menu Vídeo (ordem = ordem do menu na tela). Só os
+// enums DESTES codes são guardados no parse — guardar os ~350 do dump inteiro a
+// cada poll esgotava a heap junto com o sprite anti-flicker (bad_alloc no HW).
+static const uint16_t kMenuProps[core::kMaxVideoItems] = {
+  0xD286,  // Frame Rate
+  0xD241,  // Formato (+codec)
+  0xD242,  // Rec Setting
+  0xD010,  // Shutter: modo Speed/Angle
+  0xD00E,  // Shutter: ângulo
+  0xD22C,  // LUT
+  0xD0DA,  // SteadyShot
+  0xD0D6,  // TC Run
+};
+
 void CameraController::refreshStatus() {
   // Lê todas as props estendidas (0x9209), extrai os códigos confirmados da FX30
   // e publica formatado no AppState. Falha na leitura = link caiu -> reconecta.
   ptpip::OpResult r = _cam.dumpAllProps();
   if (!r.ok) { _link.close(); return; }
-  // v300 (version 0x012C) dobra o ENUM no 0x9209; v200 (0x00C8) não. O firmware
-  // negocia v200 hoje, então isto é false — mas fica pronto p/ quando negociarmos
-  // v300 (destrava FPS/formato/áudio/codec). Ver docs/RE_FX30_v300.md.
   const bool v300 = _cam.extInfo().version >= 0x012C;
-  std::vector<sony::ExtProp> props = sony::parseAllExtProps(r.data, v300);
+  std::vector<sony::ExtProp> props;
+  try {
+    props = sony::parseAllExtProps(r.data, v300, kMenuProps,
+                                   core::kMaxVideoItems);
+  } catch (const std::bad_alloc&) {
+    // Heap no limite (ex. fragmentação + sprite + blob): pula ESTE poll em vez
+    // de derrubar a task com abort() (crash real visto no HW 2026-07-14).
+    Serial.printf("[stat] AVISO: sem heap p/ o parse (livre=%u) — poll pulado\n",
+                  (unsigned)ESP.getFreeHeap());
+    return;
+  }
 
   String iris = "--", sh = "--", wb = "--", iso = "--";
   char buf[16];
@@ -216,17 +237,6 @@ void CameraController::refreshStatus() {
 
   core::VideoItem vitems[core::kMaxVideoItems];
   uint8_t nv = 0;
-  // Ordem = ordem do menu Vídeo na tela.
-  static const uint16_t kMenuProps[core::kMaxVideoItems] = {
-    0xD286,  // Frame Rate
-    0xD241,  // Formato (+codec)
-    0xD242,  // Rec Setting
-    0xD010,  // Shutter: modo Speed/Angle
-    0xD00E,  // Shutter: ângulo
-    0xD22C,  // LUT
-    0xD0DA,  // SteadyShot
-    0xD0D6,  // TC Run
-  };
   for (uint16_t code : kMenuProps) {
     const sony::ExtProp* p = sony::findExtProp(props, code);
     if (!p) continue;
@@ -336,9 +346,9 @@ void CameraController::refreshStatus() {
     s.fpsVal = fpsV; s.fmtVal = fmtV; s.lutVal = lutV;
     s.tcVal = tcV;
   });
-  Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s  tc=%08lX\n",
+  Serial.printf("[stat] iris=%s  sh=%s  wb=%s  iso=%s  tc=%08lX  heap=%u\n",
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str(),
-                (unsigned long)tcV);
+                (unsigned long)tcV, (unsigned)ESP.getFreeHeap());
 
   // RE ao vivo (tecla `p` liga/desliga): todas as props numa linha — mude um
   // parâmetro na câmera e o código que se mover é ele.
