@@ -21,6 +21,7 @@
 #pragma once
 #include <cstdint>
 #include <vector>
+#include <functional>
 #include "protocol/ptpip/PtpIp.h"
 #include "protocol/ptp/Ptp.h"
 
@@ -128,6 +129,14 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob,
                                       bool doubledEnum = false,
                                       const uint16_t* enumCodes = nullptr,
                                       size_t nEnumCodes = 0);
+
+// Versão STREAMING (v3.5.2): entrega prop a prop num ExtProp REUTILIZADO, sem
+// materializar o vetor de ~352 props (~30KB contíguos) — é o que o firmware usa
+// no poll (a heap com o sprite de 63KB não entregava o bloco: bad_alloc real).
+// parseAllExtProps é implementado sobre esta (uma só lógica de parse).
+void forEachExtProp(const std::vector<uint8_t>& blob, bool doubledEnum,
+                    const uint16_t* enumCodes, size_t nEnumCodes,
+                    const std::function<void(const ExtProp&)>& fn);
 
 // Acha uma prop por código (nullptr se ausente).
 const ExtProp* findExtProp(const std::vector<ExtProp>& v, uint16_t code);

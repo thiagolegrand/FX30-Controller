@@ -202,6 +202,15 @@ static bool plausibleHeader(const std::vector<uint8_t>& b, size_t o) {
 
 std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool doubledEnum,
                                       const uint16_t* enumCodes, size_t nEnumCodes) {
+  std::vector<ExtProp> out;
+  forEachExtProp(blob, doubledEnum, enumCodes, nEnumCodes,
+                 [&out](const ExtProp& p) { out.push_back(p); });
+  return out;
+}
+
+void forEachExtProp(const std::vector<uint8_t>& blob, bool doubledEnum,
+                    const uint16_t* enumCodes, size_t nEnumCodes,
+                    const std::function<void(const ExtProp&)>& fn) {
   // doubledEnum: no protocolo SDIO v300 (version 0x012C) o ENUM é DOBRADO — a
   // lista {u16 count + count×valor} aparece DUAS vezes (a 1ª pode vir VAZIA,
   // ex. D00E; os valores reais ficam na 2ª). No v200 (0x00C8) é simples. RANGE
@@ -211,16 +220,16 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool dou
   // não mapeados). Sem resync o parse PARAVA ali e perdia D286/D241/D22C/etc —
   // as props do menu Vídeo. Com resync (validado offline: 352/353) um prop
   // ruim é pulado até o próximo header plausível e o resto é recuperado.
-  std::vector<ExtProp> out;
-  if (blob.size() < 8) return out;
+  if (blob.size() < 8) return;
   uint64_t count = 0;
   for (int i = 0; i < 8; ++i) count |= uint64_t(blob[i]) << (8 * i);
-  if (count > 2048) return out;                    // sanidade em dado corrompido
+  if (count > 2048) return;                        // sanidade em dado corrompido
   size_t off = 8;
 
-  while (out.size() < count && off + 6 <= blob.size()) {
+  ExtProp p;               // REUTILIZADO por prop (enumVals mantém a capacidade)
+  uint64_t emitted = 0;
+  while (emitted < count && off + 6 <= blob.size()) {
     ptp::PtpReader r(blob.data() + off, blob.size() - off);
-    ExtProp p;
     p.code   = r.u16();
     p.type   = r.u16();
     p.getSet = r.u8();
@@ -229,6 +238,8 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool dou
     p.current = r.value(p.type);
     uint8_t form = r.u8();
     p.formFlag = form;
+    p.rangeMin = p.rangeMax = p.rangeStep = 0;   // (reuso: limpa o prop anterior)
+    p.enumVals.clear();
     bool good = r.ok();
     if (good && form == ptp::FORM_RANGE) {
       p.rangeMin  = r.value(p.type).i;
@@ -257,7 +268,8 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool dou
     // Aceita só se o parse fechou E o que vem depois parece outro prop (ou fim).
     size_t next = off + r.offset();
     if (good && (next >= blob.size() || plausibleHeader(blob, next))) {
-      out.push_back(std::move(p));
+      fn(p);
+      ++emitted;
       off = next;
     } else {
       // RESYNC: pula este prop e procura o próximo header plausível.
@@ -266,7 +278,6 @@ std::vector<ExtProp> parseAllExtProps(const std::vector<uint8_t>& blob, bool dou
       off = o;
     }
   }
-  return out;
 }
 
 const ExtProp* findExtProp(const std::vector<ExtProp>& v, uint16_t code) {

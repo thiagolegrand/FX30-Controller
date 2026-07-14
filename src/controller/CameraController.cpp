@@ -181,27 +181,116 @@ void CameraController::refreshStatus() {
   ptpip::OpResult r = _cam.dumpAllProps();
   if (!r.ok) { _link.close(); return; }
   const bool v300 = _cam.extInfo().version >= 0x012C;
-  std::vector<sony::ExtProp> props;
+
+  // ---- Coleta em UM PASSE (streaming, v3.5.2) -------------------------------
+  // A versão anterior materializava um std::vector com as ~352 props (~30KB
+  // CONTÍGUOS) a cada poll — com o sprite anti-flicker (63KB) a heap
+  // fragmentada não entregava o bloco e o poll falhava SEMPRE (bad_alloc no
+  // HW: 158/160 polls pulados -> tela congelada, zoom preso no clamp default).
+  // forEachExtProp() entrega prop a prop num ExtProp reutilizado: as únicas
+  // alocações por poll são os 9 enums do menu Vídeo (pequenos).
+  int64_t vIris = -1, vShut = -1, vWbK = -1, vIso = -1;
+  int64_t vShMode = -1, vShAngle = -1;
+  int64_t fpsV = -1, fmtV = -1, lutV = -1;
+  uint16_t recMin = 0xFFFF;
+  uint32_t tcV = 0xFFFFFFFF; uint16_t tcType = 0x0006;
+  uint32_t zPos = 0, zMin = 1000, zMax = 1000, zStep = 100;
+  uint16_t zType = 0;
+  bool bodyRec = false;
+  core::VideoItem slots[core::kMaxVideoItems];   // por índice de kMenuProps
+  bool gotSlot[core::kMaxVideoItems] = {false};  // (preserva a ordem do menu)
+  core::PropRow rows[core::kMaxPropRows];
+  uint8_t nRows = 0;
+  uint16_t n = 0;
+  if (_reMode) Serial.print("[props]");
+
+  auto visit = [&](const sony::ExtProp& p) {
+    const uint32_t v32 = uint32_t(p.current.i);
+    // Diff de TODAS as props + browser das 26 primeiras (RE no aparelho).
+    if (n < kMaxPrevProps) {
+      bool changed = false;
+      for (uint16_t k = 0; k < _prevPropCount; ++k) {
+        if (_prevPropCode[k] == p.code) {
+          changed = (_prevPropVal[k] != v32);
+          if (changed && _reMode)
+            Serial.printf("\n[diff] %04X: %lX -> %lX", p.code,
+                          (unsigned long)_prevPropVal[k], (unsigned long)v32);
+          break;
+        }
+      }
+      _prevPropCode[n] = p.code;
+      _prevPropVal[n]  = v32;
+      ++n;
+      if (nRows < core::kMaxPropRows) {
+        rows[nRows].code = p.code;
+        rows[nRows].value = v32;
+        rows[nRows].changed = changed;
+        ++nRows;
+      }
+    }
+    if (_reMode) Serial.printf(" %04X=%llX", p.code,
+                               (unsigned long long)(uint64_t)p.current.i);
+    // Itens do menu Vídeo — slot por índice mantém a ordem de kMenuProps.
+    for (uint8_t i = 0; i < core::kMaxVideoItems; ++i) {
+      if (kMenuProps[i] != p.code) continue;
+      core::VideoItem& it = slots[i];
+      it.code = p.code; it.type = p.type; it.current = p.current.i;
+      it.nOpts = 0;
+      for (int64_t v : p.enumVals) {
+        if (it.nOpts >= 24) break;
+        it.opts[it.nOpts++] = v;
+      }
+      gotSlot[i] = true;
+      break;
+    }
+    // Valores pontuais (códigos [CAP] — docs/RE_FX30.md e RE_FX30_v300.md).
+    switch (p.code) {
+      case sony::FX_IRIS:      vIris = p.current.i;             break;
+      case sony::FX_SHUTTER:   vShut = p.current.i;             break;
+      case sony::FX_WB_KELVIN: vWbK = p.current.i;
+                               _lastWbK = uint16_t(p.current.i); break;
+      case sony::FX_ISO_BASE:  vIso = p.current.i;              break;
+      case sony::FX_REC_STATE: bodyRec = (v32 != 0);            break;
+      case 0xD010: vShMode = p.current.i;                       break;
+      case 0xD00E: vShAngle = p.current.i;                      break;
+      case 0xD24A: recMin = uint16_t(p.current.i);              break;
+      case 0xD286: fpsV = p.current.i;                          break;
+      case 0xD241: fmtV = p.current.i;                          break;
+      case 0xD22C: lutV = p.current.i;                          break;
+      case 0xD0D3: tcV = v32; tcType = p.type;                  break;
+      case 0xD1D6: _lastClockMs = uint64_t(p.current.i);
+                   _lastClockReadMs = millis();                 break;
+      case 0xD25C:
+        zPos = v32; zType = p.type;
+        if (p.formFlag == ptp::FORM_RANGE && p.rangeMax > p.rangeMin) {
+          zMin = uint32_t(p.rangeMin); zMax = uint32_t(p.rangeMax);
+          if (p.rangeStep > 0) zStep = uint32_t(p.rangeStep);
+        }
+        break;
+      default: break;
+    }
+  };
   try {
-    props = sony::parseAllExtProps(r.data, v300, kMenuProps,
-                                   core::kMaxVideoItems);
+    sony::forEachExtProp(r.data, v300, kMenuProps, core::kMaxVideoItems, visit);
   } catch (const std::bad_alloc&) {
-    // Heap no limite (ex. fragmentação + sprite + blob): pula ESTE poll em vez
-    // de derrubar a task com abort() (crash real visto no HW 2026-07-14).
-    Serial.printf("[stat] AVISO: sem heap p/ o parse (livre=%u) — poll pulado\n",
+    if (_reMode) Serial.println();
+    Serial.printf("[stat] AVISO: sem heap no parse (livre=%u) — poll pulado\n",
                   (unsigned)ESP.getFreeHeap());
     return;
   }
+  if (_reMode) { Serial.println(); Serial.flush(); }
+  _prevPropCount = n;
 
+  // ---- Formatação p/ a UI ---------------------------------------------------
   String iris = "--", sh = "--", wb = "--", iso = "--";
   char buf[16];
-  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_IRIS)) {
-    long v = (long)p->current.i;                       // FNumber×100
+  if (vIris >= 0) {
+    long v = (long)vIris;                              // FNumber×100
     snprintf(buf, sizeof(buf), "f/%ld.%ld", v / 100, (v % 100) / 10);
     iris = buf;
   }
-  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_SHUTTER)) {
-    uint32_t v = (uint32_t)p->current.i;               // (num<<16)|den
+  if (vShut >= 0) {
+    uint32_t v = uint32_t(vShut);                      // (num<<16)|den
     if (v != 0xFFFFFFFFu) {
       snprintf(buf, sizeof(buf), "%u/%u", unsigned(v >> 16), unsigned(v & 0xFFFF));
       sh = buf;
@@ -209,122 +298,34 @@ void CameraController::refreshStatus() {
       sh = "OFF";  // 0xFFFFFFFF = shutter OFF (confirmado por diff 2026-07-09)
     }
   }
-  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_WB_KELVIN)) {
-    snprintf(buf, sizeof(buf), "%ldK", (long)p->current.i);
-    wb = buf;
-    _lastWbK = uint16_t(p->current.i);   // base p/ WB_UP/WB_DOWN (set ±100)
-  }
-  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_ISO_BASE)) {
+  if (vWbK >= 0) { snprintf(buf, sizeof(buf), "%ldK", (long)vWbK); wb = buf; }
+  if (vIso >= 0) {
     // Empacotamento Sony: bits 0-23 = valor; 0xFFFFFF = AUTO (byte alto = modo).
-    uint32_t v = uint32_t(p->current.i) & 0xFFFFFFu;
-    if (v == 0xFFFFFFu) {
-      iso = "AUTO";
-    } else {
-      snprintf(buf, sizeof(buf), "%lu", (unsigned long)v);
-      iso = buf;
-    }
+    uint32_t v = uint32_t(vIso) & 0xFFFFFFu;
+    if (v == 0xFFFFFFu) iso = "AUTO";
+    else { snprintf(buf, sizeof(buf), "%lu", (unsigned long)v); iso = buf; }
   }
-
-  // ---- v3.0: shutter em ÂNGULO + menu Vídeo + readouts (só existem no v300) --
-  // Códigos: docs/RE_FX30_v300.md (todos [CAP] no HW real, 2026-07-12/13).
-  const sony::ExtProp* shMode  = sony::findExtProp(props, 0xD010); // 1=Speed 2=Angle
-  const sony::ExtProp* shAngle = sony::findExtProp(props, 0xD00E); // graus×1000
-  if (shMode && shMode->current.i == 2 && shAngle) {
-    long a = (long)shAngle->current.i;              // ex. 172800 = 172.8°
+  if (vShMode == 2 && vShAngle >= 0) {                 // modo ÂNGULO: graus
+    long a = (long)vShAngle;                           // ex. 172800 = 172.8°
     snprintf(buf, sizeof(buf), "%ld.%ld", a / 1000, (a % 1000) / 100);
-    sh = buf;                                       // D20D reporta OFF neste modo
+    sh = buf;                                          // D20D reporta OFF aqui
   }
 
   core::VideoItem vitems[core::kMaxVideoItems];
   uint8_t nv = 0;
-  for (uint16_t code : kMenuProps) {
-    const sony::ExtProp* p = sony::findExtProp(props, code);
-    if (!p) continue;
-    core::VideoItem& it = vitems[nv];
-    it.code = code;
-    it.type = p->type;
-    it.current = p->current.i;
-    it.nOpts = 0;
-    for (int64_t v : p->enumVals) {
-      if (it.nOpts >= 24) break;
-      it.opts[it.nOpts++] = v;
-    }
-    ++nv;
+  for (uint8_t i = 0; i < core::kMaxVideoItems; ++i)
+    if (gotSlot[i]) vitems[nv++] = slots[i];
+  // Item sintético do TC Preset: [00:00:00:00 zerar] e [Digitar TC...].
+  if (tcV != 0xFFFFFFFFu && nv < core::kMaxVideoItems) {
+    core::VideoItem& it = vitems[nv++];
+    it.code = 0xD0D3;
+    it.type = tcType;
+    it.current = tcV;
+    it.nOpts = 2;
+    it.opts[0] = 0;
+    it.opts[1] = core::kTcTypeIn;
   }
 
-  uint16_t recMin = 0xFFFF;
-  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD24A))
-    recMin = uint16_t(p->current.i);
-  uint32_t zPos = 0, zMin = 1000, zMax = 1000, zStep = 100;
-  uint16_t zType = 0;
-  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD25C)) {
-    zPos = uint32_t(p->current.i); zType = p->type;
-    if (p->formFlag == ptp::FORM_RANGE && p->rangeMax > p->rangeMin) {
-      zMin = uint32_t(p->rangeMin); zMax = uint32_t(p->rangeMax);
-      if (p->rangeStep > 0) zStep = uint32_t(p->rangeStep);
-    }
-  }
-  int64_t fpsV = -1, fmtV = -1, lutV = -1;
-  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD286)) fpsV = p->current.i;
-  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD241)) fmtV = p->current.i;
-  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD22C)) lutV = p->current.i;
-
-  // TC Preset (D0D3, u32 hh|mm|ss|ff binário, setável [CAP 2026-07-13]) +
-  // relógio da câmera (D1D6, epoch ms) p/ o jam sync "hora do dia".
-  uint32_t tcV = 0xFFFFFFFF;
-  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD0D3)) {
-    tcV = uint32_t(p->current.i);
-    // Item sintético do menu: [00:00:00:00 zerar] e [hora do dia (jam)].
-    if (nv < core::kMaxVideoItems) {
-      core::VideoItem& it = vitems[nv++];
-      it.code = 0xD0D3;
-      it.type = p->type;
-      it.current = tcV;
-      it.nOpts = 2;
-      it.opts[0] = 0;                        // zerar
-      it.opts[1] = core::kTcTypeIn;          // digitar TC (editor na UI)
-    }
-  }
-  if (const sony::ExtProp* p = sony::findExtProp(props, 0xD1D6)) {
-    _lastClockMs = uint64_t(p->current.i);
-    _lastClockReadMs = millis();
-  }
-  // Diff de TODAS as props (catálogo v300: ~353) + browser das 26 primeiras.
-  // [diff] sempre ligado: mexa na câmera e a serial diz qual código se moveu.
-  core::PropRow rows[core::kMaxPropRows];
-  uint8_t nRows = 0;
-  uint16_t n = 0;
-  for (const auto& p : props) {
-    if (n >= kMaxPrevProps) break;
-    uint32_t v = uint32_t(p.current.i);
-    bool changed = false;
-    for (uint16_t k = 0; k < _prevPropCount; ++k) {
-      if (_prevPropCode[k] == p.code) {
-        changed = (_prevPropVal[k] != v);
-        if (changed && _reMode)          // [diff] só no modo RE (tecla `p`)
-          Serial.printf("[diff] %04X: %lX -> %lX\n", p.code,
-                        (unsigned long)_prevPropVal[k], (unsigned long)v);
-        break;
-      }
-    }
-    _prevPropCode[n] = p.code;
-    _prevPropVal[n]  = v;
-    ++n;
-    if (nRows < core::kMaxPropRows) {
-      rows[nRows].code = p.code;
-      rows[nRows].value = v;
-      rows[nRows].changed = changed;
-      ++nRows;
-    }
-  }
-  _prevPropCount = n;
-
-  // REC no display: estado local (tecla `a`) OU o REC real do corpo via D215
-  // (u16: 0=parado, ≥0x8001 gravando [CAP 2026-07-09]) — o v200 não trazia o
-  // D215 no dump, o v300 traz: indicador de REC iniciado na própria câmera.
-  bool bodyRec = false;
-  if (const sony::ExtProp* p = sony::findExtProp(props, sony::FX_REC_STATE))
-    bodyRec = (uint32_t(p->current.i) != 0);
   bool rec = _cam.recording() || bodyRec;
   bool recRising = (rec && !_camRecPrev);
   uint32_t recT0 = recRising ? millis() : 0;
@@ -350,15 +351,7 @@ void CameraController::refreshStatus() {
                 iris.c_str(), sh.c_str(), wb.c_str(), iso.c_str(),
                 (unsigned long)tcV, (unsigned)ESP.getFreeHeap());
 
-  // RE ao vivo (tecla `p` liga/desliga): todas as props numa linha — mude um
-  // parâmetro na câmera e o código que se mover é ele.
-  if (_reMode) {
-    Serial.print("[props]");
-    for (const auto& p : props)
-      Serial.printf(" %04X=%llX", p.code, (unsigned long long)(uint64_t)p.current.i);
-    Serial.println();
-    Serial.flush();
-  }
+  // (A emissão [props] do modo RE acontece no visitor, prop a prop.)
 }
 
 void CameraController::handle(Command cmd) {
