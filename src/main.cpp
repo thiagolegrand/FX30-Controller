@@ -76,16 +76,23 @@ static HomeMode g_home = HOME_MENU;
 static int  g_homeSel = 0;
 static bool g_settingsFromHome = false;   // config aberta pelo menu inicial?
 
-// ---- Picker de Wi-Fi (menu de conexão inicial) -----------------------------
-// Escaneia as redes, o usuário SELECIONA da lista, e a senha é lembrada por SSID
-// (NVS). Rede já conectada antes -> conecta direto (sem redigitar a senha).
-enum PkMode { PK_OFF, PK_SCAN, PK_LIST, PK_PASS, PK_TYPESSID };
+// ---- Câmeras cadastradas (v3.8) --------------------------------------------
+// A tela inicial é uma LISTA de câmeras (estilo RED Control): cada uma conecta
+// com 1 toque (senha lembrada). "+ Nova camera" cadastra (escaneia -> senha ->
+// apelido). Boot AUTO-conecta se houver exatamente 1 cadastrada.
+static std::vector<storage::SavedCam> g_cams;
+static void refreshCams() { g_cams.clear(); g_store.listCams(g_cams); }
+
+// ---- Cadastro/seleção de Wi-Fi (o "+ Nova camera") -------------------------
+// Escaneia as redes, o usuário escolhe, digita a SENHA e o APELIDO -> salva.
+enum PkMode { PK_OFF, PK_SCAN, PK_LIST, PK_PASS, PK_TYPESSID, PK_NICK };
 struct Picker {
   PkMode mode = PK_OFF;
   std::vector<String> items;   // rótulos exibidos (SSID + marcador)
   std::vector<String> ssids;   // SSID real por item ("" = ação [Rescan])
   int sel = 0;
-  String chosen, pass, typed;
+  String chosen, pass, typed, nick;
+  String renameSsid;           // != "" => editando o apelido de uma já cadastrada
 };
 static Picker g_pk;
 
@@ -97,6 +104,17 @@ static void pickerEnter() {
   g_ctrl.setEnabled(false);      // rede ociosa durante a seleção
   g_pk.mode = PK_SCAN;
   g_pk.sel = 0;
+  g_pk.renameSsid = "";          // cadastro de câmera nova
+  g_lastSig = 0;
+}
+
+// Abre o editor de APELIDO de uma câmera JÁ cadastrada (renomear pela inicial).
+static void nickEditorEnter(const storage::SavedCam& c) {
+  g_pk.mode = PK_NICK;
+  g_pk.renameSsid = c.ssid;
+  g_pk.chosen = c.ssid;
+  g_pk.pass = c.pass;
+  g_pk.nick = c.nick;
   g_lastSig = 0;
 }
 
@@ -127,16 +145,26 @@ static void pickerScan() {
   g_lastSig = 0;
 }
 
-static void pickerCommit(const String& ssid, const String& pass) {
-  g_store.saveWifi(ssid, pass);                          // lembra a senha p/ este SSID
+// Conecta numa câmera (cadastrada ou recém-cadastrada). NÃO mexe no cadastro.
+static void pickerConnect(const String& ssid, const String& pass) {
+  g_store.saveWifi(ssid, pass);                          // marca como a última (mantém apelido)
   g_ctrl.configure(ssid, pass, g_guid, "Cardputer-FX30");
   g_pk.mode = PK_OFF;
+  g_home = HOME_OFF;
   g_ctrl.setEnabled(true);
   g_queue.post(core::Command::CONNECT);
   g_lastSig = 0;
 }
 
-// Uma tecla no picker: LIST (navega/seleciona), PASS/TYPESSID (digita).
+// Fecha o cadastro: salva a câmera (SSID+senha+apelido) e conecta.
+static void pickerFinish() {
+  String nk = g_pk.nick.length() ? g_pk.nick : storage::Store::defaultNick(g_pk.chosen);
+  g_store.saveCam(g_pk.chosen, g_pk.pass, nk);
+  refreshCams();
+  pickerConnect(g_pk.chosen, g_pk.pass);
+}
+
+// Uma tecla no cadastro: LIST (escolhe SSID) -> PASS (senha) -> NICK (apelido).
 static void pickerKey(char c) {
   if (c == '`') { g_pk.mode = PK_OFF; g_home = HOME_MENU; g_lastSig = 0; return; }  // cancela -> inicio
   if (g_pk.mode == PK_LIST && !g_pk.items.empty()) {
@@ -147,22 +175,35 @@ static void pickerKey(char c) {
     else if (c == '\r') {
       String ss = g_pk.ssids[g_pk.sel];
       if (ss.length() == 0) g_pk.mode = PK_SCAN;         // [Rescan]
-      else {
-        String sp = g_store.findSavedPass(ss);
-        if (sp.length()) pickerCommit(ss, sp);           // senha lembrada -> conecta
-        else { g_pk.chosen = ss; g_pk.pass = ""; g_pk.mode = PK_PASS; }
+      else {                                             // escolheu -> senha (pré-preenche se conhecida)
+        g_pk.chosen = ss;
+        g_pk.pass = g_store.findSavedPass(ss);
+        g_pk.nick = storage::Store::defaultNick(ss);
+        g_pk.mode = PK_PASS;
       }
     }
   } else if (g_pk.mode == PK_PASS) {
-    if (c == '\r')       pickerCommit(g_pk.chosen, g_pk.pass);
+    if (c == '\r')       { g_pk.mode = PK_NICK; }        // senha -> apelido
     else if (c == '\b') { if (g_pk.pass.length()) g_pk.pass.remove(g_pk.pass.length() - 1); }
     else if (c >= 32 && c < 127 && g_pk.pass.length() < 63) g_pk.pass += c;
+  } else if (g_pk.mode == PK_NICK) {
+    if (c == '\r') {
+      if (g_pk.renameSsid.length()) {                    // renomear câmera existente
+        String nk = g_pk.nick.length() ? g_pk.nick : storage::Store::defaultNick(g_pk.chosen);
+        g_store.saveCam(g_pk.renameSsid, g_pk.pass, nk);
+        refreshCams();
+        g_pk.mode = PK_OFF; g_home = HOME_MENU;
+      } else {
+        pickerFinish();                                  // cadastro novo -> salva + conecta
+      }
+    } else if (c == '\b') { if (g_pk.nick.length()) g_pk.nick.remove(g_pk.nick.length() - 1); }
+    else if (c >= 32 && c < 127 && g_pk.nick.length() < 16) g_pk.nick += c;
   } else if (g_pk.mode == PK_TYPESSID) {
     if (c == '\r' && g_pk.typed.length()) {
       g_pk.chosen = g_pk.typed;
-      String sp = g_store.findSavedPass(g_pk.chosen);
-      if (sp.length()) pickerCommit(g_pk.chosen, sp);
-      else { g_pk.pass = ""; g_pk.mode = PK_PASS; }
+      g_pk.pass = g_store.findSavedPass(g_pk.chosen);
+      g_pk.nick = storage::Store::defaultNick(g_pk.chosen);
+      g_pk.mode = PK_PASS;
     } else if (c == '\b') { if (g_pk.typed.length()) g_pk.typed.remove(g_pk.typed.length() - 1); }
     else if (c >= 32 && c < 127 && g_pk.typed.length() < 63) g_pk.typed += c;
   }
@@ -272,18 +313,32 @@ static void settingsKey(char c) {
   g_lastSig = 0;
 }
 
-// Uma tecla na tela de INICIO: ;/. move, Enter seleciona, ` fecha (volta ao app).
+// Tela de INICIO (v3.8): lista = [câmeras...] + Nova + Configuracoes + Sobre.
+//  ;/. move · Enter age · k renomeia câmera · Backspace esquece câmera · ` fecha
 static void homeKey(char c) {
-  const int N = 3;
+  const int nc = int(g_cams.size());
+  const int N  = nc + 3;                 // + Nova, Config, Sobre
+  const int iNova = nc, iCfg = nc + 1, iSobre = nc + 2;
   if (c == ';')      g_homeSel = (g_homeSel + N - 1) % N;
   else if (c == '.') g_homeSel = (g_homeSel + 1) % N;
   else if (c == '`') g_home = HOME_OFF;                     // fecha o menu
-  else if (c == '\r') {
-    switch (g_homeSel) {
-      case 0: g_home = HOME_OFF; pickerEnter();                              break;  // CONECTAR
-      case 1: g_home = HOME_OFF; g_settingsFromHome = true;
-              g_settingsMode = true; g_settingsSel = 0;                      break;  // CONFIGURACOES
-      case 2: g_home = HOME_ABOUT;                                          break;  // SOBRE
+  else if (c == 'k' && g_homeSel < nc) {                    // renomear câmera
+    g_home = HOME_OFF; nickEditorEnter(g_cams[g_homeSel]);
+  } else if (c == '\b' && g_homeSel < nc) {                 // esquecer câmera
+    g_store.deleteCam(g_cams[g_homeSel].ssid);
+    refreshCams();
+    if (g_homeSel >= int(g_cams.size()) + 3) g_homeSel = 0;
+    uiToast("camera esquecida");
+  } else if (c == '\r') {
+    if (g_homeSel < nc) {                                   // conecta a câmera
+      pickerConnect(g_cams[g_homeSel].ssid, g_cams[g_homeSel].pass);
+    } else if (g_homeSel == iNova) {                        // + Nova camera
+      g_home = HOME_OFF; pickerEnter();
+    } else if (g_homeSel == iCfg) {                         // Configuracoes
+      g_home = HOME_OFF; g_settingsFromHome = true;
+      g_settingsMode = true; g_settingsSel = 0;
+    } else if (g_homeSel == iSobre) {                       // Sobre
+      g_home = HOME_ABOUT;
     }
   }
   g_lastSig = 0;
@@ -301,7 +356,7 @@ static uint32_t snapshotSig(const core::CameraSnapshot& s) {
   mix(g_settings.accentIdx); mix(g_settings.sleepIdx); mixStr(s.model); mixStr(s.firmware);
   mix(g_pk.mode); mix(g_pk.sel); mixStr(g_pk.chosen); mixStr(g_pk.pass); mixStr(g_pk.typed);
   mix(g_pk.items.size());
-  mix(g_home); mix(g_homeSel);
+  mix(g_home); mix(g_homeSel); mix(g_cams.size());
   // v3.0: menu Vídeo + readouts do rodapé — repinta quando o poll confirma.
   mix(g_vm.open); mix(g_vm.inList); mix(g_vm.sel); mix(g_vm.lsel);
   mix(g_tcEdit); mixStr(g_tcDigits);
@@ -439,7 +494,15 @@ static void render(const core::CameraSnapshot& s) {
   // v3.5 (Playback experimental): mesma regra — a rede desenha a miniatura.
   if (s.playback) return;
 
-  if (g_home == HOME_MENU)  { g_screen.drawHome(g_homeSel); return; }
+  if (g_home == HOME_MENU) {
+    // Monta os rótulos: câmeras + ações (nCams p/ a UI marcar as câmeras).
+    std::vector<String> items;
+    for (auto& c : g_cams) items.push_back(c.nick);
+    items.push_back("+ Nova camera");
+    items.push_back("Configuracoes");
+    items.push_back("Sobre");
+    g_screen.drawHome(items, int(g_cams.size()), g_homeSel); return;
+  }
   if (g_home == HOME_ABOUT) { g_screen.drawAbout();         return; }
 
   if (g_pk.mode == PK_SCAN || g_pk.mode == PK_LIST) {
@@ -447,6 +510,7 @@ static void render(const core::CameraSnapshot& s) {
   }
   if (g_pk.mode == PK_PASS)    { g_screen.drawSetup(g_pk.chosen, g_pk.pass, 1); return; }
   if (g_pk.mode == PK_TYPESSID){ g_screen.drawSetup(g_pk.typed,  "",        0); return; }
+  if (g_pk.mode == PK_NICK)    { g_screen.drawNick(g_pk.chosen, g_pk.nick, g_pk.renameSsid.length() > 0); return; }
   if (g_settingsMode)    { g_screen.drawSettings(g_settings, g_settingsSel, s); return; }
   if (g_tcEdit)          { g_screen.drawTcEditor(g_tcDigits); return; }
   if (g_vm.open)         { g_screen.drawVideoMenu(s, g_vm.sel, g_vm.inList, g_vm.lsel); return; }
@@ -495,17 +559,21 @@ void setup() {
   xTaskCreatePinnedToCore(controller::CameraController::taskEntry, "net",
                           12288, &g_ctrl, 5, nullptr, 0);
 
-  // Semeia as credenciais do build na lista de redes conhecidas se o NVS ainda
-  // estiver vazio (aparecem no picker, pré-selecionadas, senha lembrada).
+  // Semeia a câmera do build como cadastrada se o NVS ainda estiver vazio.
   String ssid, pass;
   if (!g_store.loadWifi(ssid, pass) && !isPlaceholderSsid(CAM_SSID)) {
-    g_store.saveWifi(CAM_SSID, CAM_PASS);
+    g_store.saveCam(CAM_SSID, CAM_PASS, storage::Store::defaultNick(CAM_SSID));
   }
+  refreshCams();
 
-  // Boot na TELA DE INICIO: Conectar / Configuracoes / Sobre. A rede nasce
-  // ociosa; só conecta quando o usuário escolher "Conectar".
-  g_home = HOME_MENU;
-  g_homeSel = 0;
+  // Boot (v3.8): AUTO-conecta se houver EXATAMENTE 1 câmera cadastrada
+  // (escolha do usuário); senão, mostra a lista da tela inicial.
+  if (g_cams.size() == 1) {
+    pickerConnect(g_cams[0].ssid, g_cams[0].pass);   // já deixa HOME_OFF
+  } else {
+    g_home = HOME_MENU;
+    g_homeSel = 0;
+  }
 }
 
 void loop() {

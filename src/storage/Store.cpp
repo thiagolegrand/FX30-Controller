@@ -37,49 +37,79 @@ bool Store::loadWifi(String& ssid, String& pass) {
   return ssid.length() > 0;
 }
 
-// A lista de redes conhecidas é um blob no NVS: "ssid\tpass\nssid\tpass\n..."
-// (SSID/senha de Wi-Fi não contêm \t nem \n na prática).
-static void parseNets(const String& blob, std::vector<String>& ssids,
-                      std::vector<String>& passes) {
+// Lista de câmeras: blob NVS "ssid\tpass\tnick\n...". Compat: linhas antigas
+// só "ssid\tpass" ganham apelido derivado. (SSID/senha/apelido não contêm \t
+// nem \n na prática.)
+static void parseCams(const String& blob, std::vector<SavedCam>& out) {
   int i = 0;
   while (i < (int)blob.length()) {
     int nl = blob.indexOf('\n', i);
     if (nl < 0) nl = blob.length();
     String line = blob.substring(i, nl);
-    int tab = line.indexOf('\t');
-    if (tab > 0) { ssids.push_back(line.substring(0, tab)); passes.push_back(line.substring(tab + 1)); }
+    int t1 = line.indexOf('\t');
+    if (t1 > 0) {
+      SavedCam c;
+      c.ssid = line.substring(0, t1);
+      int t2 = line.indexOf('\t', t1 + 1);
+      if (t2 > 0) { c.pass = line.substring(t1 + 1, t2); c.nick = line.substring(t2 + 1); }
+      else        { c.pass = line.substring(t1 + 1); }
+      if (c.nick.length() == 0) c.nick = Store::defaultNick(c.ssid);
+      out.push_back(c);
+    }
     i = nl + 1;
   }
 }
 
-bool Store::saveWifi(const String& ssid, const String& pass) {
-  g_prefs.putString("ssid", ssid);   // última rede (pré-seleção)
-  g_prefs.putString("pass", pass);
-
-  // Upsert na lista de conhecidas.
-  std::vector<String> ss, pp;
-  parseNets(g_prefs.getString("nets", ""), ss, pp);
+static void writeCams(const std::vector<SavedCam>& cams) {
   String blob;
-  bool found = false;
-  for (size_t k = 0; k < ss.size(); ++k) {
-    String p = pp[k];
-    if (ss[k] == ssid) { p = pass; found = true; }
-    blob += ss[k] + "\t" + p + "\n";
-  }
-  if (!found) blob += ssid + "\t" + pass + "\n";
+  for (const auto& c : cams) blob += c.ssid + "\t" + c.pass + "\t" + c.nick + "\n";
   g_prefs.putString("nets", blob);
+}
+
+String Store::defaultNick(const String& ssid) {
+  int colon = ssid.indexOf(':');            // "DIRECT-0uU1:FX30_TLG" -> "FX30_TLG"
+  return colon >= 0 ? ssid.substring(colon + 1) : ssid;
+}
+
+void Store::listCams(std::vector<SavedCam>& out) {
+  parseCams(g_prefs.getString("nets", ""), out);
+}
+
+bool Store::saveCam(const String& ssid, const String& pass, const String& nick) {
+  g_prefs.putString("ssid", ssid);   // última câmera
+  g_prefs.putString("pass", pass);
+  std::vector<SavedCam> cams; listCams(cams);
+  bool found = false;
+  for (auto& c : cams) if (c.ssid == ssid) { c.pass = pass; c.nick = nick; found = true; }
+  if (!found) cams.push_back({nick, ssid, pass});
+  writeCams(cams);
   return true;
 }
 
+void Store::deleteCam(const String& ssid) {
+  std::vector<SavedCam> cams; listCams(cams);
+  std::vector<SavedCam> keep;
+  for (auto& c : cams) if (c.ssid != ssid) keep.push_back(c);
+  writeCams(keep);
+}
+
+bool Store::saveWifi(const String& ssid, const String& pass) {
+  // Upsert PRESERVANDO o apelido (o controller chama isto ao conectar).
+  std::vector<SavedCam> cams; listCams(cams);
+  String nick;
+  for (auto& c : cams) if (c.ssid == ssid) nick = c.nick;
+  if (nick.length() == 0) nick = defaultNick(ssid);
+  return saveCam(ssid, pass, nick);
+}
+
 void Store::listSavedSsids(std::vector<String>& out) {
-  std::vector<String> pp;
-  parseNets(g_prefs.getString("nets", ""), out, pp);
+  std::vector<SavedCam> cams; listCams(cams);
+  for (auto& c : cams) out.push_back(c.ssid);
 }
 
 String Store::findSavedPass(const String& ssid) {
-  std::vector<String> ss, pp;
-  parseNets(g_prefs.getString("nets", ""), ss, pp);
-  for (size_t k = 0; k < ss.size(); ++k) if (ss[k] == ssid) return pp[k];
+  std::vector<SavedCam> cams; listCams(cams);
+  for (auto& c : cams) if (c.ssid == ssid) return c.pass;
   return String();
 }
 

@@ -22,7 +22,10 @@ public:
   void drawProps(const core::CameraSnapshot& s);  // browser de props (tecla m)
   void drawSetup(const String& ssid, const String& pass, int field);  // senha Wi-Fi
   void drawWifiList(const std::vector<String>& items, int sel, bool scanning);
-  void drawHome(int sel);                          // tela de inicio (Conectar/Config/Sobre)
+  // Tela inicial (v3.8): lista de câmeras cadastradas + ações. items = rótulos
+  // (as nCams primeiras são câmeras; o resto são ações). sel = item corrente.
+  void drawHome(const std::vector<String>& items, int nCams, int sel);
+  void drawNick(const String& ssid, const String& nick, bool rename);  // editor de apelido
   void drawAbout();                                // tela "Sobre"
   void drawHelp();                                 // mapa de teclas (tecla ?)
   // Menu Vídeo (v3.0): sel = item; inList = lista de valores aberta; listSel =

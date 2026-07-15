@@ -291,29 +291,63 @@ void ScreenMain::drawWifiList(const std::vector<String>& items, int sel, bool sc
   d.print("Enter=conectar  k=digitar SSID");
 }
 
-void ScreenMain::drawHome(int sel) {
-  // Tela de INICIO (menu principal): Conectar / Configuracoes / Sobre.
-  // Fonte grande p/ leitura à distância; item selecionado com faixa ACCENT.
+void ScreenMain::drawHome(const std::vector<String>& items, int nCams, int sel) {
+  // Tela inicial (v3.8): lista de CÂMERAS cadastradas (● conecta com 1 toque)
+  // + ações (+ Nova / Configuracoes / Sobre). Janela rolante de 6 linhas.
   auto& d = _d.gfx();
   d.fillScreen(BG);
-  d.fillRect(0, 0, d.width(), 16, BAR);
+  d.fillRect(0, 0, d.width(), 14, BAR);
   d.setTextColor(ACCENT, BAR);
-  d.setCursor(4, 4); d.print("SONY FX30 CONTROLLER");
+  d.setCursor(4, 3); d.print("CAMERAS");
+  d.setTextColor(DIM, BAR);
+  d.setCursor(d.width() - 58, 3); d.print(";/. Enter");
 
-  const char* items[3] = { "Conectar", "Configuracoes", "Sobre" };
-  int y = 32;
-  for (int i = 0; i < 3; ++i) {
+  const int n = int(items.size());
+  const int visible = 6;
+  int top = sel - visible / 2;
+  if (top > n - visible) top = n - visible;
+  if (top < 0) top = 0;
+  int y = 18;
+  for (int i = top; i < n && i < top + visible; ++i) {
     bool s = (i == sel);
-    if (s) d.fillRect(0, y - 3, d.width(), 22, BAR);
-    d.setTextSize(2);
+    bool isCam = (i < nCams);
+    if (s) d.fillRect(0, y - 2, d.width(), 16, BAR);
     d.setTextColor(s ? ACCENT : TXT, s ? BAR : BG);
-    d.setCursor(12, y); d.print(items[i]);
-    y += 26;
+    d.setTextSize(isCam ? 2 : 1);           // câmeras em fonte grande
+    d.setCursor(6, isCam ? y - 1 : y + 2);
+    if (isCam) { d.print("\x07 "); }        // bolinha = câmera conectável
+    d.print(items[i].c_str());
+    y += 17;
   }
   d.setTextSize(1);
   d.setTextColor(ACCENT, BG);
+  d.setCursor(4, d.height() - 11);
+  if (sel < nCams) d.print("Enter=conecta k=renomeia del=esquece");
+  else             d.print(";/. mover   Enter: selecionar");
+}
+
+void ScreenMain::drawNick(const String& ssid, const String& nick, bool rename) {
+  auto& d = _d.gfx();
+  d.fillScreen(BG);
+  d.fillRect(0, 0, d.width(), 14, BAR);
+  d.setTextColor(ACCENT, BAR);
+  d.setCursor(4, 3); d.print(rename ? "RENOMEAR CAMERA" : "APELIDO DA CAMERA");
+
+  d.setTextColor(DIM, BG);
+  d.setCursor(4, 22); d.print("Rede:");
+  d.setTextColor(TXT, BG);
+  d.setCursor(38, 22); d.print(ssid.c_str());
+
+  d.setTextColor(DIM, BG);
+  d.setCursor(4, 44); d.print("Apelido:");
+  d.setTextSize(2);
+  d.setTextColor(ACCENT, BG);
+  d.setCursor(8, 58); d.print(nick.c_str()); d.print("_");
+  d.setTextSize(1);
+
+  d.setTextColor(ACCENT, BG);
   d.setCursor(4, d.height() - 12);
-  d.print(";/. mover   Enter: selecionar");
+  d.print("Enter = salvar   ` = cancelar");
 }
 
 void ScreenMain::drawAbout() {
@@ -352,7 +386,7 @@ void ScreenMain::drawHelp() {
     {"r", "Menu VIDEO (fps/formato/LUT...)"},
     {"x", "Autofoco"}, {"g", "Live View"}, {"i", "Playback (experimental)"},
     {"m", "Browser de props"},
-    {"e", "Configuracoes"}, {"k", "Menu de conexao (Wi-Fi)"},
+    {"e", "Configuracoes"}, {"k", "Cadastrar nova camera"},
     {"3", "Fallback protocolo v200/v300"},
     {"G0", "Botao lateral: monitor on/off"},
     {"`", "Tela de inicio"},
