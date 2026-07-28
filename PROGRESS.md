@@ -11,7 +11,7 @@ câmera* escaneia o Wi-Fi → senha → apelido digitado → salva. No boot, aut
 se houver **exatamente uma** cadastrada; com 0 ou mais de uma, mostra a lista.
 No `Store`: `SavedCam {nick, ssid, pass}`; o blob `nets` ganhou o 3º campo e
 entradas antigas derivam o apelido do SSID depois dos dois-pontos (compat).
-`make test` 181/0, build OK — **flash pendente**._
+`make test` 181/0, build OK, **flashado e validado na FX30**._
 
 _**v3.7 / v3.7.1 (2026-07-14)** — **timecode 100% real**: a síntese local foi
 removida a pedido (sem gambiarra), o topo mostra só o `TCp` lido da câmera. A

@@ -175,4 +175,4 @@ espécie: você aponta este firmware pra sua câmera por sua conta e risco.
 
 ## Licença
 
-[MIT](LICENSE) © 2026 Thiago Falkenberg.
+[MIT](LICENSE) © 2026 [@thiagolegrand](https://github.com/thiagolegrand).
