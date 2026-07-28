@@ -13,6 +13,11 @@
 # macOS
 .DS_Store
 
+# Ambientes locais / ferramentas
+.venv/
+__pycache__/
+.claude/settings.local.json
+
 # Material bruto de entrada (zip original do esqueleto)
 _incoming/
 

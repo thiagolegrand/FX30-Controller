@@ -3,18 +3,37 @@
 Controlador da **Sony FX30 (ILME-FX30)** rodando no **M5Stack Cardputer ADV**
 (ESP32-S3), comunicando por **Wi-Fi Direct → PTP-IP (TCP 15740)**.
 
-**Estado (2026-07-09): FUNCIONANDO na câmera real** — conexão estável, status ao
-vivo na tela (Íris/Shutter/WB/ISO), REC start/stop e ajuste de ISO/Shutter por
-passo, tudo confirmado comportamentalmente na FX30 (fw 6.00).
+Um controle de câmera de bolso pra set: liga, escolhe a câmera numa lista e já
+está com REC, ISO, shutter, íris, WB, timecode, bateria e tempo de cartão na
+mão — sem abrir o menu da FX30.
 
-**v3.5 (2026-07-14, não testado na FX30 ainda):** zoom em `[`/`]`, navegação
-por SETAS (`;/.  ,//`) pra ISO/Shutter/Iris/WB na tela principal, tela sem
-flicker (sprite/double-buffer) e Playback experimental (`i`) pra rever fotos/
-vídeos do cartão sem tocar na câmera. Detalhes em [`PROGRESS.md`](PROGRESS.md).
+**Estado: FUNCIONANDO na câmera real** (FX30 fw 6.00 / protocolo v300) —
+conexão estável, status ao vivo, REC start/stop e ajustes confirmados
+comportamentalmente no set. Versão atual: **v3.8** (2026-07-15).
+
+### O que a v3.6 → v3.8 trouxe
+
+- **v3.8 — tela inicial = lista de câmeras cadastradas.** Cada câmera tem
+  apelido + credenciais no NVS e conecta com **um toque**. `Enter` conecta,
+  `k` renomeia, `del` esquece; *+ Nova câmera* escaneia o Wi-Fi, pede a senha e
+  o apelido. Com **exatamente uma** cadastrada, o boot já conecta sozinho.
+- **v3.7.x — timecode real, bateria e cartão.** A síntese local de TC foi
+  removida (nada de TC "de mentira"): o topo mostra só o TC lido da câmera.
+  O rodapé mostra a bateria **da câmera** (`0xD218`) além da do Cardputer,
+  com aviso vermelho abaixo de 15% e faixa piscante em ≤5%, e o tempo restante
+  de cartão (`0xD24A`, em segundos) formatado como a câmera mostra.
+- **v3.6.x — ISO/shutter/íris por enum-walk** (`0x9205`, protocolo v300) e
+  correção da direção do ajuste de **ângulo** de shutter.
+- **v3.5 — ergonomia:** zoom em `[`/`]`, navegação por SETAS (`;/. ,//`) na
+  tela principal, tela sem flicker (sprite/double-buffer) e Playback
+  experimental (`i`) pra rever o cartão sem tocar na câmera.
+
+Detalhe versão a versão em [`PROGRESS.md`](PROGRESS.md).
 
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 Estado por milestone: [`PROGRESS.md`](PROGRESS.md).
-Achados de engenharia reversa (property/control codes reais): [`docs/RE_FX30.md`](docs/RE_FX30.md).
+Achados de engenharia reversa (property/control codes reais): [`docs/RE_FX30.md`](docs/RE_FX30.md)
+e [`docs/RE_FX30_v300.md`](docs/RE_FX30_v300.md).
 
 ---
 
@@ -28,11 +47,16 @@ Com **ON**, o canal é SSH-cifrado e nada funciona (sintoma: `cmd:init-ack-timeo
 no log). Também: `Rede → PC Remote → Método = Wi-Fi Direct`, firmware **3.00+**,
 e **apenas um cliente** no AP da câmera (desconecte o celular).
 
-**Credenciais (v2.0): configuráveis no próprio Cardputer.** No primeiro boot sem
-credenciais salvas, o firmware abre a **tela de Config Wi-Fi** — digite SSID e
-senha (da tela "Wi-Fi Direct Info." da câmera) no teclado, Enter salva no **NVS**.
-Para trocar de câmera depois, tecla **`k`**. (Alternativa de dev: preencher
-`CAM_SSID`/`CAM_PASS` em `src/main.cpp` antes de compilar.)
+**Credenciais (v3.8): cadastradas no próprio Cardputer, nada de recompilar.**
+A tela inicial é a **lista de câmeras** salvas no NVS. Em *+ Nova câmera* o
+firmware escaneia as redes, você escolhe o `DIRECT-…` da câmera, digita a senha
+(está em "Wi-Fi Direct Info." na FX30) e dá um **apelido** ("A-cam", "B-cam").
+Daí em diante: `Enter` conecta, `k` renomeia, `del` esquece. Com só uma câmera
+cadastrada, o boot conecta sozinho.
+
+> Alternativa de dev: preencher `CAM_SSID`/`CAM_PASS` em [`src/main.cpp`](src/main.cpp)
+> antes de compilar. **Não commite credenciais reais** — os placeholders
+> (`DIRECT-xxFX30`) são detectados e ignorados de propósito.
 
 ---
 
@@ -53,10 +77,11 @@ Para trocar de câmera depois, tecla **`k`**. (Alternativa de dev: preencher
 | `g` | **Live View** (~3 fps) | ✅ |
 | `i` | **Playback** (v3.5, experimental): browser read-only das fotos/vídeos do cartão via PTP padrão (não é opcode Sony) — `` ` `` fecha, `;/.`/`,//` navegam | **não testado na FX30** — ver PROGRESS.md |
 | `m` | **Browser de props** (RE no aparelho; mudanças em destaque) | ✅ |
-| `k` | **Configurar Wi-Fi** (SSID/senha) | ✅ |
+| `k` | **Câmeras** (v3.8): cadastrar nova / renomear a selecionada na tela de início | ✅ |
 | `e` | Configurações (brilho, cor, descanso) | ✅ |
 | `?` | **Ajuda** (mapa de teclas) | ✅ |
 | `h` | Dump de props (SD + serial) | ✅ |
+| `o` | **Sonda SDIO** (v3.7): dispara read-only os opcodes `0x9203/04/06/08/0B/0C/0D` e loga rc + 32 B de cada — ferramenta de RE pra caçar a fonte do TC correndo | ferramenta de RE |
 | `p` | Liga/desliga emissões de RE na serial | ✅ |
 | `3` | Fallback protocolo SDIO v200/v300 | experimental |
 | `G0` (botão lateral) | Monitor on/off (economia de bateria) | ✅ |
@@ -141,3 +166,13 @@ Monitor serial (115200): logs `[net]` (conexão), `[stat]` (status), `[ctrl]`
 Interoperabilidade com hardware próprio, usando um ajuste **documentado da própria
 câmera** (Autent. Acesso OFF) e conhecimento **open-source** (Alpha-Fairy,
 libgphoto2, sequoia-ptpy). Sem burlar DRM e sem redistribuir binários da Sony.
+
+Projeto **independente**, sem qualquer vínculo com a Sony ou a M5Stack. "Sony",
+"FX30" e "Cardputer" são marcas dos respectivos donos. Sem garantia de qualquer
+espécie: você aponta este firmware pra sua câmera por sua conta e risco.
+
+---
+
+## Licença
+
+[MIT](LICENSE) © 2026 Thiago Falkenberg.

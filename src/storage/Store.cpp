@@ -67,7 +67,7 @@ static void writeCams(const std::vector<SavedCam>& cams) {
 }
 
 String Store::defaultNick(const String& ssid) {
-  int colon = ssid.indexOf(':');            // "DIRECT-0uU1:FX30_TLG" -> "FX30_TLG"
+  int colon = ssid.indexOf(':');            // "DIRECT-xxxx:FX30_ABCD" -> "FX30_ABCD"
   return colon >= 0 ? ssid.substring(colon + 1) : ssid;
 }
 

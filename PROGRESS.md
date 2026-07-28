@@ -3,6 +3,34 @@
 Documento vivo: **feito / decisões de design / lista de `TODO(FX30)`**.
 Fonte de verdade do projeto: [`docs/FX30_Cardputer_Relatorio.md`](docs/FX30_Cardputer_Relatorio.md).
 
+_**v3.8 (2026-07-15)** — a tela inicial virou uma **lista de câmeras
+cadastradas** (apelido + credenciais no NVS), no espírito do RED Control e dos
+controladores Skaarhoj/Cyanview: cada câmera conecta com **um toque** e a senha
+fica lembrada por SSID. `Enter` conecta, `k` renomeia, `del` esquece; *+ Nova
+câmera* escaneia o Wi-Fi → senha → apelido digitado → salva. No boot, auto-conecta
+se houver **exatamente uma** cadastrada; com 0 ou mais de uma, mostra a lista.
+No `Store`: `SavedCam {nick, ssid, pass}`; o blob `nets` ganhou o 3º campo e
+entradas antigas derivam o apelido do SSID depois dos dois-pontos (compat).
+`make test` 181/0, build OK — **flash pendente**._
+
+_**v3.7 / v3.7.1 (2026-07-14)** — **timecode 100% real**: a síntese local foi
+removida a pedido (sem gambiarra), o topo mostra só o `TCp` lido da câmera. A
+caça à fonte do TC **correndo** passou pra sonda SDIO (tecla `o`, read-only nos
+opcodes `0x9203/04/06/08/0B/0C/0D`): respondem, mas nenhum campo tica — sem
+fonte de TC correndo pelo PTP. Caminho futuro identificado: o Cardputer como
+**gerador de LTC** via adaptador VMC-BNCM1 (TC IN do multi terminal). Também:
+**bateria da câmera** (`0xD218`, `BatteryLevel` [EX] libgphoto2) ao lado da do
+Cardputer, com `cam%` vermelho abaixo de 15% e faixa piscante "TROCAR BATERIA DA
+CÂMERA" em ≤5%; e o **tempo de cartão** (`0xD24A`) cravado em **segundos** pelo
+teste na câmera (2 min → 163), formatado como a FX30 mostra. Flashado, boot 18 s
+sem panics._
+
+_**v3.6 → v3.6.2 (2026-07-14)** — ISO/shutter/íris por **enum-walk** (`0x9205`,
+protocolo v300). Dois ajustes de direção vindos de feedback ao vivo: o enum do
+shutter-**speed** (`0xD20D`) parecia invertido, mas o feedback era em modo
+**ângulo** — corrigido lá (tecla da direita = ângulo maior) e a inversão do
+speed foi desfeita, já que nunca tinha sido testada._
+
 _v3.5 (2026-07-14) — 4 pedidos de UX/ergonomia, feitos de uma vez (ver "Decisões
 de design" e o [README](README.md#teclas-cardputer) pro mapa de teclas atualizado):_
 
